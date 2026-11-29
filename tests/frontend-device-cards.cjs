@@ -205,6 +205,85 @@ async function importSource(source) {
     false,
     "covers with native position feedback never need the estimate fallback"
   );
+  const positionLabelCard = new coverModule.ThemeStudioCoverCard();
+  const cardEntity = "cover.terrace";
+  const state = { state: "stopped", attributes: { current_position: 0 } };
+  positionLabelCard._config = { entity: cardEntity };
+  positionLabelCard._hass = { language: "de", states: { [cardEntity]: state } };
+  positionLabelCard._bindBaseEvents = () => {};
+  let markup;
+  positionLabelCard._commitCardMarkup = (value) => { markup = value; };
+  positionLabelCard.shadowRoot.querySelector = () => null;
+  for (const [position, label] of [[0, "Geschlossen"], [100, "Geöffnet"], [43, "43 %"]]) {
+    state.attributes.current_position = position;
+    positionLabelCard.render();
+    assert.match(markup, new RegExp(`data-position-copy[^>]*>${label}<`));
+  }
+  delete state.attributes.current_position;
+  positionLabelCard._estimatedPosition = 0;
+  positionLabelCard.render();
+  assert.match(markup, /data-position-copy[^>]*>Geschlossen<.*Geschätzter Öffnungsgrad/);
+  const copy = { textContent: "", toggleAttribute() {} };
+  positionLabelCard.shadowRoot.querySelector = (name) => name === "[data-position-copy]" ? copy : null;
+  positionLabelCard._currentVisualPosition = () => 100;
+  positionLabelCard._updateMotionVisual();
+  assert.equal(copy.textContent, "Geöffnet");
+  positionLabelCard._currentVisualPosition = () => 69;
+  positionLabelCard._updateMotionVisual();
+  assert.equal(copy.textContent, "~ 69 %");
+
+  const monitoringCard = new coverModule.ThemeStudioCoverCard();
+  monitoringCard._renderPreservingDialog = () => {};
+  monitoringCard._subscribePositionUpdates = () => {};
+  const monitorWrites = [];
+  monitoringCard._hass = {
+    states: { [cardEntity]: {state:"stopped", attributes:{supported_features:11}} },
+    connection: {sendMessagePromise: async (message) => {monitorWrites.push(message);}},
+  };
+  monitoringCard.setConfig({entity:cardEntity});
+  assert.deepEqual(monitorWrites, [], "a new card must not disable stored cover setup");
+  const configuredTimes = {entity:cardEntity, opening_time:12, closing_time:13};
+  monitoringCard.setConfig(configuredTimes);
+  assert.deepEqual(monitorWrites, [], "unconfirmed travel times must not disable stored cover setup");
+  const checkResults = {cover_test_entity:cardEntity, cover_test_version:1,
+    cover_test_results:{opening:true, closing:true, stopped:true}};
+  monitoringCard.setConfig({...configuredTimes,...checkResults,cover_test_confirmed:true,
+    cover_test_confirmed_at:"2026-11-19T12:00:00.000Z"});
+  assert.ok(monitorWrites.at(-1)?.enabled, "the card still saves confirmed travel times");
+  monitoringCard.setConfig({...configuredTimes,...checkResults});
+  assert.equal(monitorWrites.at(-1)?.enabled, false, "revoking the saved check still disables monitoring");
+  monitoringCard.setConfig({entity:cardEntity});
+  monitoringCard._applyCentralCoverSetup({central:true, opening:18, closing:19});
+  assert.equal(monitoringCard._canEstimateMotion(), true);
+  assert.equal(monitoringCard._travelTime("opening"), 18);
+  assert.equal(monitoringCard._travelTime("closing"), 19);
+  monitoringCard.setConfig({entity:"cover.other"});
+  assert.equal(monitoringCard._travelTime("opening"), null, "settings belong to the entity, not the card instance");
+
+  const plannerSkipCard = new coverModule.ThemeStudioCoverCard();
+  plannerSkipCard._config = { entity: "cover.terrace" };
+  const skipAt = "2026-11-27T18:30:00+01:00";
+  const plannerNext = { at: skipAt, position: 0 };
+  const controls = Object.fromEntries(["next", "skip", "skip-status"].map((name) => [`[data-planner-${name}]`, {}]));
+  plannerSkipCard.shadowRoot.querySelector = (selector) => controls[selector];
+  let skipWrite = false;
+  plannerSkipCard._hass = {
+    language: "de",
+    callWS: async (message) => {
+      if (message.type.endsWith("/get")) return { next: { ...plannerNext, position: 100 }, next_closing: plannerNext, can_skip: true };
+      assert.deepEqual(message, { type: "theme_studio/planner/skip", entity: "cover.terrace", at: skipAt, skip: !skipWrite, closing_only: true });
+      if (skipWrite) throw new Error("offline");
+      skipWrite = true;
+      return { next: null, skipped: skipAt, can_skip: true };
+    },
+  };
+  await plannerSkipCard._loadPlannerNext();
+  assert.equal(controls["[data-planner-skip]"].hidden, false);
+  await plannerSkipCard._setPlannerSkip();
+  assert.match(controls["[data-planner-skip-status]"].textContent, /Fahrt wird ausgelassen/);
+  await plannerSkipCard._setPlannerSkip();
+  assert.match(controls["[data-planner-skip-status]"].textContent, /Änderung nicht bestätigt/);
+
   const failedPositionSyncCard = new coverModule.ThemeStudioCoverCard();
   failedPositionSyncCard._config = { entity: "cover.terrace" };
   let failedPositionSyncCalls = 0;
@@ -610,9 +689,9 @@ async function importSource(source) {
   );
 
   assert.ok(
-    loaderSource.includes('import "./theme-studio-light-card.js?v=0.11.2"')
-      && loaderSource.includes('import "./theme-studio-power-card.js?v=0.11.2"')
-      && loaderSource.includes('import "./theme-studio-cover-card.js?v=0.11.2"'),
+    loaderSource.includes('import "./theme-studio-light-card.js?v=0.12.0"')
+      && loaderSource.includes('import "./theme-studio-power-card.js?v=0.12.0"')
+      && loaderSource.includes('import "./theme-studio-cover-card.js?v=0.12.0"'),
     "the registered loader must import all three versioned cards"
   );
 

@@ -15,7 +15,8 @@ import {
   observeCoverCompatibilityTest,
   readCoverPosition,
   translateThemeStudioText,
-} from "./theme-studio-card-base.js?v=0.11.2";
+} from "./theme-studio-card-base.js?v=0.12.0";
+import { formatPlannedCoverPosition } from "./theme-studio-locales.js?v=0.12.0";
 
 const COVER_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M4 3h16a1 1 0 0 1 1 1v2a1 1 0 0 1-1 1v14h-2V8H6v13H4V7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1m3 6h10v2H7V9m0 4h10v2H7v-2m0 4h10v2H7v-2m0 4h10v2H7v-2Z"/></svg>`;
 const COVER_POSITION_STORAGE_PREFIX = "theme-studio:cover-position:";
@@ -708,6 +709,14 @@ export class ThemeStudioCoverCard extends ThemeStudioCardBase {
     const appearance = normalizeCoverAppearance(config);
     const normalizedConfig = normalizeCardConfig(config, "cover");
     const compatibilityConfirmed = isCoverCompatibilityConfirmed(config, normalizedConfig.entity);
+    const testResults = config.cover_test_results;
+    // The editor keeps the completed check when its confirmation is withdrawn.
+    // An untouched card has no such evidence and must not change the shared setup.
+    this._monitoringRevoked = Boolean(normalizedConfig.entity
+      && config.cover_test_entity === normalizedConfig.entity
+      && config.cover_test_confirmed !== true
+      && Number(config.cover_test_version) === 1
+      && testResults?.opening === true && testResults?.closing === true && testResults?.stopped === true);
     const sameEntity = Boolean(this._config?.entity && this._config.entity === normalizedConfig.entity);
     const rememberedEstimate = readRememberedCoverPosition(normalizedConfig.entity);
     if (rememberedEstimate !== null) {
@@ -716,6 +725,7 @@ export class ThemeStudioCoverCard extends ThemeStudioCardBase {
       this._estimatedPosition = configuredEstimate ?? 50;
     }
     if (!sameEntity) {
+      this._centralCoverSetup = null;
       this._coverFeedback = "";
       this._coverMotion = null;
       this._suppressStart = false;
@@ -778,14 +788,14 @@ export class ThemeStudioCoverCard extends ThemeStudioCardBase {
     const moving = ["opening", "closing"].includes(state.state);
     const positionless = position === null;
     if (positionless && !this._coverMotion) this._syncBackendPosition();
-    const compatibilityConfirmed = isCoverCompatibilityConfirmed(
+    const compatibilityConfirmed = Boolean(this._centralCoverSetup) || isCoverCompatibilityConfirmed(
       this._config,
       this._config.entity
     );
     const canTimedOpen = canStop && compatibilityConfirmed
-      && normalizeCoverTravelTime(this._config.opening_time) !== null;
+      && this._travelTime("opening") !== null;
     const canTimedClose = canStop && compatibilityConfirmed
-      && normalizeCoverTravelTime(this._config.closing_time) !== null;
+      && this._travelTime("closing") !== null;
     const name = escapeHtml(friendlyName(state, this._config, "Jalousie"));
     const stateLabel = unavailable
       ? "Nicht verfügbar"
@@ -798,7 +808,9 @@ export class ThemeStudioCoverCard extends ThemeStudioCardBase {
             : state.state === "open" || state.attributes?.is_closed === false
               ? (position === null ? "Geöffnet" : `${position} % geöffnet`)
               : position === null ? "Position unbekannt" : `${position} % geöffnet`;
-    const displayPosition = position === null ? `~ ${visualPosition} %` : `${position} %`;
+    const shownPosition = position ?? visualPosition;
+    const atEndpoint = shownPosition === 0 || shownPosition === 100;
+    const displayPosition = escapeHtml(this._positionLabel(shownPosition, position === null));
     const appearance = normalizeCoverAppearance(this._config);
     const appearanceClass = `material-${appearance.material} texture-${appearance.texture}`;
     const appearanceStyle = appearance.color ? ` style="--ts-cover-slat-color:${appearance.color}"` : "";
@@ -826,9 +838,10 @@ export class ThemeStudioCoverCard extends ThemeStudioCardBase {
     this._commitCardMarkup(`
       <style>
         ${COMMON_CARD_STYLES}
-        .cover-grid { display:grid; grid-template-columns:1fr 1.25fr; gap:14px; align-items:stretch; flex:1; min-height:76px; }
+        .cover-grid { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.25fr); gap:14px; align-items:stretch; flex:1; min-height:76px; }
         .position-copy { display:flex; flex-direction:column; justify-content:flex-end; }
         .position-number { color:var(--primary-text-color); font-size:2rem; font-weight:780; letter-spacing:-.05em; }
+        .position-number[data-endpoint] { font-size:1.25rem; letter-spacing:-.02em; overflow-wrap:anywhere; }
         .position-caption { color:var(--secondary-text-color); font-size:.72rem; }
         .window { --ts-cover-slat-color:color-mix(in srgb, var(--primary-text-color) 18%, transparent); --ts-cover-slat-texture:none; position:relative; min-height:76px; overflow:hidden; border:2px solid color-mix(in srgb, var(--primary-text-color) 32%, var(--divider-color)); border-radius:12px; background:transparent; box-shadow:inset 0 0 0 4px color-mix(in srgb, var(--card-background-color) 42%, transparent); }
         .window-frame { position:absolute; inset:6px; z-index:0; border:1px solid color-mix(in srgb, var(--primary-text-color) 24%, var(--divider-color)); border-radius:6px; background:color-mix(in srgb, var(--primary-color) 7%, transparent); overflow:hidden; }
@@ -857,6 +870,8 @@ export class ThemeStudioCoverCard extends ThemeStudioCardBase {
         .choice-button { min-height:42px; border-radius:10px; color:var(--primary-text-color); font-weight:700; }
         .sync-grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:10px; }
         .capability-note { margin:0; color:var(--secondary-text-color); font-size:.78rem; line-height:1.45; }
+        [data-planner-skip] { min-height:44px; margin-block:8px; }
+        [data-planner-skip][hidden] { display:none; }
         .cover-feedback { margin:0; color:var(--error-color, #db4437); font-size:.78rem; line-height:1.4; }
         .cover-feedback:empty { display:none; }
         .action-button:disabled { cursor:not-allowed; opacity:.45; }
@@ -865,7 +880,7 @@ export class ThemeStudioCoverCard extends ThemeStudioCardBase {
       <ha-card>
         <div class="card-shell">
           <div class="card-header"><div class="entity-icon">${COVER_ICON}</div><div class="entity-copy"><h3 class="entity-name">${name}</h3><p class="entity-state"><span class="state-dot ${state.state === "closed" ? "off" : ""}"></span>${escapeHtml(stateLabel)}</p></div></div>
-          <div class="cover-grid"><div class="position-copy"><span class="position-number" data-position-copy>${displayPosition}</span><span class="position-caption">${position === null ? "Geschätzter Öffnungsgrad" : "Öffnungsgrad"}</span></div><div class="window ${appearanceClass}"${appearanceStyle} aria-hidden="true"><div class="window-frame"><span class="window-glass"></span></div><div class="slats">${slats}</div></div></div>
+          <div class="cover-grid"><div class="position-copy"><span class="position-number" data-position-copy${atEndpoint ? " data-endpoint" : ""}>${displayPosition}</span><span class="position-caption">${position === null ? "Geschätzter Öffnungsgrad" : "Öffnungsgrad"}</span></div><div class="window ${appearanceClass}"${appearanceStyle} aria-hidden="true"><div class="window-frame"><span class="window-glass"></span></div><div class="slats">${slats}</div></div></div>
           <p class="cover-feedback" data-cover-feedback role="status" aria-live="polite">${escapeHtml(this._coverFeedback)}</p>
           <div class="card-footer"><div class="quick-actions">${compactActions}</div><button class="detail-button" data-open-details>Details</button></div>
         </div>
@@ -874,10 +889,18 @@ export class ThemeStudioCoverCard extends ThemeStudioCardBase {
         <div class="dialog-shell"><header class="dialog-header"><div class="entity-icon">${COVER_ICON}</div><div class="dialog-title"><h3>${name}</h3><p>${escapeHtml(stateLabel)}</p></div><button class="icon-button" data-close-dialog aria-label="Schließen">✕</button></header>
           <div class="dialog-body"><section class="cover-stage"><div class="window large-window ${appearanceClass}"${appearanceStyle} aria-hidden="true"><div class="window-frame"><span class="window-glass"></span></div><div class="slats">${slats}</div></div><div class="dialog-section"><h4>Steuerung</h4>${positionControls}<div class="quick-actions">${dialogActions}</div><p class="cover-feedback" data-cover-feedback>${escapeHtml(this._coverFeedback)}</p></div></section>
             ${tiltControls}
+            <section class="dialog-section"><h4>Zeitplan</h4><p class="capability-note" data-planner-next aria-live="polite"></p>
+              <button class="detail-button" data-planner-skip hidden></button>
+              <p class="capability-note" data-planner-skip-status role="status" hidden></p>
+              ${this._hass?.user?.is_admin ? `<a href="/theme-studio?cover=${encodeURIComponent(this._config.entity)}">Jalousie-Planer</a>` : ""}
+            </section>
           </div><footer class="dialog-actions"><button data-close-dialog>Fertig</button></footer></div>
       </dialog>
     `);
     this._bindBaseEvents();
+    this._renderPlannerNext();
+    this.shadowRoot.querySelector("[data-open-details]")?.addEventListener("click", () => this._loadPlannerNext());
+    this.shadowRoot.querySelector("[data-planner-skip]")?.addEventListener("click", () => this._setPlannerSkip());
     this.shadowRoot.querySelectorAll("[data-cover-action]").forEach((button) => button.addEventListener("click", () => {
       const service = button.dataset.coverAction;
       if (service === "stop_cover") {
@@ -960,6 +983,11 @@ export class ThemeStudioCoverCard extends ThemeStudioCardBase {
     }
   }
 
+  _positionLabel(position, estimated) {
+    if (estimated && position !== 0 && position !== 100) return `~ ${position} %`;
+    return formatPlannedCoverPosition(position, (text) => translateThemeStudioText(text, this._hass));
+  }
+
   _currentVisualPosition(state = this.stateObj, reportedPosition = readCoverPosition(state)) {
     const motion = this._coverMotion;
     return calculateCoverPosition({
@@ -969,14 +997,26 @@ export class ThemeStudioCoverCard extends ThemeStudioCardBase {
       isClosed: motion ? null : state?.attributes?.is_closed,
       direction: motion?.direction || "",
       elapsedSeconds: motion ? (performance.now() - motion.startedAt) / 1000 : 0,
-      openingTime: this._config?.opening_time || 30,
-      closingTime: this._config?.closing_time || 30,
+      openingTime: this._travelTime("opening") ?? 30,
+      closingTime: this._travelTime("closing") ?? 30,
     });
   }
 
   _canEstimateMotion() {
     return readCoverPosition(this.stateObj) === null
-      && isCoverCompatibilityConfirmed(this._config, this._config?.entity);
+      && (Boolean(this._centralCoverSetup) || isCoverCompatibilityConfirmed(this._config, this._config?.entity));
+  }
+
+  _travelTime(direction) {
+    return normalizeCoverTravelTime(this._centralCoverSetup?.[direction] ?? this._config?.[`${direction}_time`]);
+  }
+
+  _applyCentralCoverSetup(setup) {
+    const opening = normalizeCoverTravelTime(setup?.opening);
+    const closing = normalizeCoverTravelTime(setup?.closing);
+    if (setup?.central === true && opening !== null && closing !== null) {
+      this._centralCoverSetup = { opening, closing };
+    }
   }
 
   _callTimedCoverMove(direction) {
@@ -985,9 +1025,7 @@ export class ThemeStudioCoverCard extends ThemeStudioCardBase {
       return Promise.reject(new Error("Home Assistant ist nicht verbunden."));
     }
     const startPosition = this._currentVisualPosition();
-    const fullTravelTime = direction === "opening"
-      ? this._config?.opening_time
-      : this._config?.closing_time;
+    const fullTravelTime = this._travelTime(direction);
     if (normalizeCoverTravelTime(fullTravelTime) === null) {
       return Promise.reject(new Error("Bitte zuerst eine gültige Laufzeit eintragen."));
     }
@@ -998,6 +1036,82 @@ export class ThemeStudioCoverCard extends ThemeStudioCardBase {
       full_duration: fullTravelTime,
       fallback_position: startPosition,
     });
+  }
+
+  _renderPlannerNext() {
+    const output = this.shadowRoot.querySelector("[data-planner-next]");
+    const button = this.shadowRoot.querySelector("[data-planner-skip]");
+    const status = this.shadowRoot.querySelector("[data-planner-skip-status]");
+    const summary = this._plannerNext;
+    if (!output || summary?.entity !== this._config.entity) return;
+    const t = (value) => translateThemeStudioText(value, this._hass);
+    const format = (at) => new Intl.DateTimeFormat(this._hass?.locale?.language || this._hass?.language || "en", {
+      weekday: "short", day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit",
+      timeZone: this._hass?.config?.time_zone,
+    }).format(new Date(at));
+    button.hidden = !summary.can_skip || !(summary.next_closing || summary.skipped);
+    button.disabled = Boolean(this._plannerSkipRequest) || this._plannerRequest?.entity === summary.entity;
+    button.textContent = t(summary.skipped ? "Auslassen widerrufen" : "Nächste Schließfahrt auslassen");
+    const feedback = this._plannerSkipFeedback?.entity === summary.entity
+      ? this._plannerSkipFeedback.text : "";
+    const closing = summary.next_closing;
+    status.hidden = !feedback && !summary.skipped && !closing;
+    status.textContent = feedback ? t(feedback) : summary.skipped
+      ? `${t("Fahrt wird ausgelassen")}: ${format(summary.skipped)}` : closing
+        ? `${t("Nächste Schließfahrt")}: ${format(closing.at)} · ${formatPlannedCoverPosition(closing.position, t)}` : "";
+    if (summary.error) {
+      output.textContent = t("Zeitplan konnte nicht geladen werden.");
+      return;
+    }
+    if (!summary.next) {
+      output.textContent = t("Keine geplante Fahrt.");
+      return;
+    }
+    output.textContent = `${t("Nächste geplante Fahrt")}: ${format(summary.next.at)} · ${formatPlannedCoverPosition(summary.next.position, t)}`;
+  }
+
+  async _setPlannerSkip() {
+    const entity = this._config.entity;
+    const summary = this._plannerNext;
+    const at = summary?.skipped || summary?.next_closing?.at;
+    if (summary?.entity !== entity || !summary.can_skip || !at || this._plannerSkipRequest || this._plannerRequest) return;
+    const hass = this._hass;
+    this._plannerSkipRequest = { entity };
+    this._plannerSkipFeedback = null;
+    this._renderPlannerNext();
+    try {
+      const result = await hass.callWS({ type: "theme_studio/planner/skip", entity, at,
+        skip: !summary.skipped, closing_only: true });
+      if (this._config.entity === entity) this._plannerNext = { ...result, entity };
+    } catch {
+      if (this._config.entity === entity) {
+        this._plannerSkipFeedback = { entity, text: "Änderung nicht bestätigt. Bitte den Zeitplan erneut prüfen." };
+      }
+    } finally {
+      this._plannerSkipRequest = null;
+      this._renderPlannerNext();
+    }
+  }
+
+  async _loadPlannerNext() {
+    const entity = this._config.entity;
+    const hass = this._hass;
+    if (!hass?.callWS || this._plannerRequest?.entity === entity || this._plannerSkipRequest) return;
+    const request = { entity };
+    this._plannerSkipFeedback = null;
+    this._plannerRequest = request;
+    this._renderPlannerNext();
+    try {
+      const result = await hass.callWS({ type: "theme_studio/planner/get", entity });
+      if (this._plannerRequest === request) this._plannerNext = { ...result, entity };
+    } catch {
+      if (this._plannerRequest === request) this._plannerNext = { entity, error: true };
+    } finally {
+      if (this._plannerRequest === request) {
+        this._plannerRequest = null;
+        this._renderPlannerNext();
+      }
+    }
   }
 
   _callTimedCoverStop(fallbackPosition = this._currentVisualPosition()) {
@@ -1017,9 +1131,7 @@ export class ThemeStudioCoverCard extends ThemeStudioCardBase {
   _observeExternalMotion(direction, fallbackPosition) {
     const connection = this._hass?.connection;
     const entityId = String(this._config?.entity || "");
-    const fullTravelTime = direction === "opening"
-      ? this._config?.opening_time
-      : this._config?.closing_time;
+    const fullTravelTime = this._travelTime(direction);
     if (!connection?.sendMessagePromise || !entityId
       || normalizeCoverTravelTime(fullTravelTime) === null) return;
     this._externalMotionQueue = this._externalMotionQueue.catch(() => {}).then(() => (
@@ -1069,11 +1181,18 @@ export class ThemeStudioCoverCard extends ThemeStudioCardBase {
     const connection = this._hass?.connection;
     const entityId = String(this._config?.entity || "");
     const state = this._hass?.states?.[entityId];
-    if (!connection?.sendMessagePromise || !entityId || !state) return;
+    if (!connection?.sendMessagePromise || !entityId || !state || this._centralCoverSetup) return;
     const openingTime = normalizeCoverTravelTime(this._config?.opening_time);
     const closingTime = normalizeCoverTravelTime(this._config?.closing_time);
+    const confirmed = isCoverCompatibilityConfirmed(this._config, entityId);
+    if (!confirmed && !this._monitoringRevoked) {
+      this._monitoringSyncConnection = null;
+      this._monitoringSyncKey = "";
+      this._monitoringSyncFailure = null;
+      return;
+    }
     const enabled = readCoverPosition(state) === null
-      && isCoverCompatibilityConfirmed(this._config, entityId)
+      && confirmed
       && openingTime !== null
       && closingTime !== null;
     const syncKey = JSON.stringify([
@@ -1140,6 +1259,7 @@ export class ThemeStudioCoverCard extends ThemeStudioCardBase {
       requestSucceeded = true;
       if (generation === this._positionSyncGeneration) {
         this._positionSyncFailure = null;
+        this._applyCentralCoverSetup(result?.central_setup);
       }
       const backendPosition = readCoverPercent(result?.position);
       if (generation === this._positionSyncGeneration && backendPosition !== null) {
@@ -1212,6 +1332,7 @@ export class ThemeStudioCoverCard extends ThemeStudioCardBase {
         const eventEntityId = String(event?.entity_id || "");
         const position = readCoverPercent(event?.position);
         if (eventEntityId !== this._config?.entity) return;
+        this._applyCentralCoverSetup(event?.central_setup);
         if (event?.motion_stopped === true && position === null) {
           const visualPosition = this._currentVisualPosition();
           this._coverMotion = null;
@@ -1329,7 +1450,8 @@ export class ThemeStudioCoverCard extends ThemeStudioCardBase {
     });
     const positionCopy = this.shadowRoot.querySelector("[data-position-copy]");
     if (positionCopy && readCoverPosition(this.stateObj) === null) {
-      positionCopy.textContent = `~ ${position} %`;
+      positionCopy.textContent = this._positionLabel(position, true);
+      positionCopy.toggleAttribute("data-endpoint", position === 0 || position === 100);
     }
     if ((this._coverMotion?.direction === "opening" && position >= 100)
       || (this._coverMotion?.direction === "closing" && position <= 0)) {

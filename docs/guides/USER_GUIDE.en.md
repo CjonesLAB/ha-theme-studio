@@ -1,14 +1,14 @@
-# Theme Studio 0.11.2 - User Guide
+# Theme Studio 0.12.0 - User Guide
 
 **English** | [Deutsch](BENUTZERHANDBUCH.de.md) | [Français](GUIDE_UTILISATEUR.fr.md) | [Español](GUIA_USUARIO.es.md)
 
 [Download PDF](../downloads/theme-studio-user-guide-en.pdf) | [Latest release](https://github.com/CjonesLAB/ha-theme-studio/releases/latest) | [Report an issue](https://github.com/CjonesLAB/ha-theme-studio/issues)
 
-This guide explains Theme Studio from installation through mobile-first visual dashboard design and safe management of legacy rules. It applies to version **0.11.2**.
+This guide explains Theme Studio from installation through mobile-first visual dashboard design and safe management of legacy rules. It applies to version **0.12.0**.
 
 > Always create a complete Home Assistant backup before installation, updates, or major design changes.
 
-![Theme Studio with profiles, fine-tuning, and dashboard preview](../images/v011/theme-studio-overview-v0111.png)
+![Theme Studio with profiles, fine-tuning, and dashboard preview](../images/v012/theme-studio-overview.png)
 
 ## Contents
 
@@ -25,6 +25,7 @@ This guide explains Theme Studio from installation through mobile-first visual d
 11. Per-administrator settings, data, and privacy
 12. Updating
 13. Troubleshooting and recommended workflow
+14. Schedule blinds and shutters
 
 ### New in 0.11.0
 
@@ -60,7 +61,7 @@ The cover card supports normal Home Assistant cover entities and includes open, 
 
 ![Cover details with clear open, stop, and close controls](../images/v011/cover-card-details-v0111.png)
 
-> For cover entities without position feedback, the displayed percentage is an estimate based on the manually entered travel time and is marked with `~`. Physical end stops and the device remain authoritative. After a direct command from the card, Home Assistant executes the movement and sends exactly one stop command after the calculated remaining travel time, even if the dashboard has been closed. Timed control is enabled only when the cover integration supports stopping and the passive actuator check has been confirmed. After a Home Assistant restart, any remembered unfinished movement is stopped as a precaution.
+> For cover entities without position feedback, the displayed percentage is an estimate based on the manually entered travel time and is marked with `~`. Physical end stops and the device remain authoritative. After a direct command from the card, Home Assistant executes the movement and sends a stop command after the calculated remaining travel time, even if the dashboard has been closed. Home Assistant can retry if the stop command fails. Timed control from the card is enabled only when the cover integration supports stopping and the passive actuator check has been confirmed. After a Home Assistant restart, Home Assistant attempts to stop any stored unfinished movement as a precaution.
 
 ### New in 0.10.0
 
@@ -343,3 +344,69 @@ Recommended order for a new design:
 8. Open legacy CSS only to maintain rules that already exist.
 
 For support, include the Home Assistant version, Theme Studio version, platform, dashboard type, and relevant log messages. Report issues through the [GitHub issue tracker](https://github.com/CjonesLAB/ha-theme-studio/issues).
+
+## 14. Schedule blinds and shutters
+
+As a Home Assistant admin, open **Theme Studio → Cover planner**. To go straight to one blind’s schedule, open its Theme Studio card and select **Details → Schedule → Cover planner**. Home Assistant stores and runs the rules, even when the dashboard is closed. The planner itself does not need a helper, blueprint, or extra automation.
+
+**Do I need the Theme Studio cover card?** No. Schedule a cover with built-in position control directly. For a relay without position feedback, open **Cover planner → Covers → Calibrate**. Use the wall control to open, stop, close, and stop again. Then time the full travel in each direction or enter the measured times, select the actual end position, and confirm. The settings are stored for the entity and are available to any card you add later. The assistant sends no movement commands. Existing safety monitoring stays active during recalibration.
+
+![Weekly schedule with opening and closing movements](../images/v012/planner-week.png)
+
+### The relay is in Home Assistant but missing from the planner
+
+Go to **Settings → Devices & services → Entities**, find the receiver (for example, “Easywave neo Motor 1 neu”), and check its **entity ID**. What matters is the prefix, not the display name or icon.
+
+- **The ID starts with `cover.`:** Home Assistant already recognises it as a cover. Open the **entity’s** settings using the gear icon. Under **Show as**, select the appropriate type, such as **Blind** (`blind`) for slatted blinds or **Shutter** (`shutter`) for roller shutters. Update the entity and check which area it belongs to. Theme Studio includes `blind`, `shutter`, `shade`, and `curtain` in area rules. You can still select an unclassified cover on its own or add it to a planner group, but it will not be picked up by an area rule. If the entity has no area of its own, it inherits the device’s area. [Home Assistant: change a cover’s device class](https://www.home-assistant.io/integrations/cover/#changing-the-device-class-of-a-cover)
+- **The ID starts with `switch.` or `button.`:** Renaming it or changing its icon or `device_class` will not turn it into a `cover.` entity. Check whether your model offers a shutter or Cover mode in the device’s own settings or integration options. Follow the manufacturer’s instructions, then check the entities again. On a supported Shelly 2PM Gen3, for example, the device’s own web interface has **Settings → Device profile → Cover**. [Home Assistant: Shelly cover entities](https://www.home-assistant.io/integrations/shelly/#cover-entities)
+- **No Cover mode:** If the motor already has separate, reliable open, close, and stop commands, create a Template cover under **Settings → Devices & services → Helpers → Create helper → Template**. Map the existing commands, set the device class, then select the new `cover.` entity in Theme Studio. Only configure position feedback if you have a real position reading. A single toggle command that might start or stop the motor depending on its state is not a substitute. Do not schedule this motor until you have verified all three commands. [Home Assistant: create a Template helper](https://www.home-assistant.io/integrations/template/#creating-a-template-helper-from-the-user-interface) · [Template cover options](https://www.home-assistant.io/integrations/template/#cover)
+
+<!-- Screenshot to add: Home Assistant entity settings with the entity ID and Show as dropdown. -->
+
+If a cover has no unique ID and **Show as** is unavailable, you can set the device class in YAML. Add the actual entity ID under the existing `homeassistant:` and `customize:` keys in `configuration.yaml`; don’t create duplicate keys. If you use `customize: !include customize.yaml`, place only the entry starting at `cover.…` in that file. Check the configuration before reloading Home Assistant Core configuration. This changes the classification, not what the relay can do. [Home Assistant: editing entity settings in YAML](https://www.home-assistant.io/integrations/homeassistant/#editing-entity-settings-in-yaml)
+
+```yaml
+homeassistant:
+  customize:
+    cover.easywave_neo_motor_1_neu:
+      device_class: blind
+```
+
+To check the result, find the real entity under **Developer tools → States** and look for `device_class: blind` or the class you chose. Don’t use **Set state** for this: it does not change the device or its permanent configuration. Return to the planner and select **Reload**.
+
+### Calibrate a cover without a dashboard card
+
+![Calibrated cover with saved travel times and its reported model](../images/v012/planner-covers.png)
+
+1. Open **Theme Studio → Cover planner → Covers**. Choose **Calibrate** next to the cover, or **Recalibrate** if it already has travel times. Covers with built-in position control do not need calibration.
+2. Move the cover halfway open. Select **Start passive check**, then use the wall control to **open → stop → close → stop**. Wait for each step to register. If the stop does not register, do not continue.
+3. Start fully closed and select **Time opening**. Start the movement with the wall control and accept the reading only at the actual end position. Start fully open and repeat with **Time closing**. If you have already measured both travel times, you can enter them in seconds instead.
+4. Once the cover has stopped, choose whether it is actually fully open or fully closed under **Known end position**. Tick the confirmation box and select **Save**. The cover is now listed as **Calibrated**. Stay nearby for the first scheduled run.
+
+### Before your first scheduled run
+
+- **A motor with built-in position control:** Test opening, closing, and stopping while you are there. Use targets such as 50% only after confirming the motor can actually reach them from Home Assistant.
+- **A motor without position feedback:** Set the full travel times under **Covers → Calibrate**, or use the Theme Studio card editor if you prefer. During the **Passive actuator check**, Theme Studio only watches the Home Assistant states. Use the wall control to open, stop, close, and stop again, then confirm the result. For a learning run, start from the opposite end and select **Endpoint reached & stop** when the blind reaches its end position. Before scheduling a timed movement, put the blind in a known end position and choose **Mark as closed** or **Mark as open** in the card’s details. This records where the blind already is; it does not move the motor. Timed runs require stored travel times and a position reference. The displayed percentage is an estimate. The learning run has a 60-second safety stop.
+- Stay nearby for the first scheduled run. If stop, direction, or end limits are unreliable, leave the rule disabled. The planner is not a substitute for the motor’s limit switches or obstruction protection.
+
+### Create and manage a rule
+
+1. Select **New rule**, name it, and choose a single cover, a room, or a group. Rooms and their pictures come from Home Assistant. Create your own groups under **Groups**. Select a room to see its details. **Edit** takes you to that room’s rules in the planner; the **Planner color** is only a visual cue.
+2. Under **Trigger time → Repeat**, select **Weekly** and choose the weekdays, or select **One-time** and pick a date. Either can use a fixed time, sunrise, or sunset with an offset in minutes. `−20` means 20 minutes before; `+20` means 20 minutes after. For a one-time solar rule, the selected date is the day of the sun event itself. The offset can move the run into the previous or next day. Times and sun events use Home Assistant’s location and time zone.
+3. Choose **Open**, **Closed**, or **Partially open** (1–99%). **Save and enable** turns on a new rule straight away. Edits keep the rule’s existing enabled or disabled state. A one-time rule stays in the list after it runs but does not run again.
+
+The weekly schedule shows this week and next week. On a phone, pick a day at the top; switch between **Plan**, **Rules**, **Groups**, and **Rooms** at the bottom. Select a scheduled movement to review its time, target, and opening level. Choose **Delete only this trip** to remove that one occurrence, or **Delete the entire rule** to remove the series. Use **Rules** to edit, disable, or delete a whole rule.
+
+![Rules for one-time and recurring movements](../images/v012/planner-rules.png)
+
+![Rooms view with private photographs redacted](../images/v012/planner-rooms-redacted.png)
+
+### Outside? Skip the next closing movement
+
+In the weekly schedule, open **One-time exception** and select the cover, or go to **Details → Schedule** on its card. Check the date and time, choose **Skip next closing movement**, and wait for confirmation. The exception applies to this cover at that time only, even if the movement comes from a room or group rule. Use **Undo skip** before it is due to run if you change your mind. This is not a lockout mode: it does not block the wall control, separate automations, or later scheduled movements.
+
+### If a scheduled movement does not happen
+
+- Check the date, time, weekdays, whether the rule is enabled, and whether a skip is set. Missed movements are not replayed after Home Assistant comes back online.
+- Different target positions for the same cover in the same minute are flagged when the planner detects them on save. If such a conflict exists at run time, that cover does not move for that slot. Matching targets are merged. Leave enough time between movements on the same cover; the conflict check does not predict every possible overlap in motor travel.
+- The planner won’t start a cover that is unavailable, already moving, or missing the reference needed for a timed run. If it is only missing from a room rule, check the entity’s area and device class first.

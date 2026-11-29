@@ -1,14 +1,14 @@
-# Theme Studio 0.11.2 - Guide utilisateur
+# Theme Studio 0.12.0 - Guide utilisateur
 
 [English](USER_GUIDE.en.md) | [Deutsch](BENUTZERHANDBUCH.de.md) | **Français** | [Español](GUIA_USUARIO.es.md)
 
 [Télécharger le PDF](../downloads/theme-studio-guide-utilisateur-fr.pdf) | [Dernière version](https://github.com/CjonesLAB/ha-theme-studio/releases/latest) | [Signaler un problème](https://github.com/CjonesLAB/ha-theme-studio/issues)
 
-Ce guide présente Theme Studio, de l’installation à la conception visuelle mobile du tableau de bord et à la gestion sûre des anciennes règles. Il s’applique à la version **0.11.2**.
+Ce guide présente Theme Studio, de l’installation à la conception visuelle mobile du tableau de bord et à la gestion sûre des anciennes règles. Il s’applique à la version **0.12.0**.
 
 > Créez toujours une sauvegarde complète de Home Assistant avant une installation, une mise à jour ou une modification importante du design.
 
-![Theme Studio avec profils, réglages et aperçu](../images/v011/theme-studio-overview-v0111.png)
+![Theme Studio avec profils, réglages et aperçu](../images/v012/theme-studio-overview.png)
 
 ## Sommaire
 
@@ -25,6 +25,7 @@ Ce guide présente Theme Studio, de l’installation à la conception visuelle m
 11. Réglages par administrateur, données et confidentialité
 12. Mise à jour
 13. Dépannage et méthode recommandée
+14. Programmer les volets et les stores
 
 ### Nouveautés de la version 0.11.0
 
@@ -60,7 +61,7 @@ La carte volet prend en charge les entités Cover normales de Home Assistant. El
 
 ![Détails du volet avec commandes claires d’ouverture, d’arrêt et de fermeture](../images/v011/cover-card-details-v0111.png)
 
-> Pour les entités Cover sans retour de position, le pourcentage affiché est une estimation basée sur le temps de course saisi manuellement et porte le signe `~`. Les fins de course physiques et l’appareil restent prioritaires. Après une commande directe depuis la carte, Home Assistant exécute le mouvement et envoie exactement une commande d’arrêt à la fin du temps de course restant calculé, même si le tableau de bord a été fermé. La commande temporisée n’est activée que si l’intégration Cover prend en charge l’arrêt et si le contrôle passif de l’actionneur a été confirmé. Après un redémarrage de Home Assistant, tout mouvement inachevé mémorisé est arrêté par précaution.
+> Pour les entités Cover sans retour de position, le pourcentage affiché est une estimation basée sur le temps de course saisi manuellement et porte le signe `~`. Les fins de course physiques et l’appareil restent prioritaires. Après une commande directe depuis la carte, Home Assistant exécute le mouvement et envoie une commande d’arrêt à la fin du temps de course restant calculé, même si le tableau de bord a été fermé. En cas d’échec de l’arrêt, Home Assistant peut renouveler la commande. La commande temporisée depuis la carte n’est activée que si l’intégration Cover prend en charge l’arrêt et si le contrôle passif de l’actionneur a été confirmé. Après un redémarrage de Home Assistant, Home Assistant tente par précaution d’arrêter toute manœuvre inachevée enregistrée.
 
 ### Nouveautés de la version 0.10.0
 
@@ -340,3 +341,69 @@ Méthode recommandée :
 8. Ouvrez le CSS hérité uniquement pour entretenir des règles existantes.
 
 Pour obtenir de l’aide, indiquez les versions de Home Assistant et Theme Studio, la plateforme, le type de tableau de bord et les journaux utiles dans le [suivi des problèmes GitHub](https://github.com/CjonesLAB/ha-theme-studio/issues).
+
+## 14. Programmer les volets et les stores
+
+Avec un compte administrateur Home Assistant, ouvrez **Theme Studio → Planificateur de volets**. Depuis la carte Theme Studio d’un volet, **Détails → Planning → Planificateur de volets** permet d’accéder directement à sa programmation. Home Assistant conserve et exécute les règles, même lorsque le tableau de bord est fermé. Il n’est pas nécessaire de créer un assistant, un blueprint ni une automatisation pour chaque règle.
+
+**Faut-il ajouter la carte volet de Theme Studio ?** Non. Un volet qui sait atteindre une position donnée peut être programmé directement. Pour un relais sans retour de position, ouvrez **Planificateur de volets → Volets → Calibrer**. À la commande murale, ouvrez, arrêtez, fermez, puis arrêtez de nouveau. Chronométrez ensuite les deux courses complètes ou saisissez les temps déjà mesurés. Indiquez la butée réellement atteinte et validez. Les réglages sont enregistrés pour le volet et repris par toute carte ajoutée par la suite. L’assistant n’envoie aucune commande de mouvement ; la surveillance de sécurité déjà en place reste active.
+
+![Planning hebdomadaire des ouvertures et des fermetures](../images/v012/planner-week.png)
+
+### Le relais est dans Home Assistant, mais pas dans le planificateur
+
+Ouvrez **Paramètres → Appareils et services → Entités**, recherchez le récepteur — « Easywave neo Motor 1 neu », par exemple — et regardez l’**identifiant de l’entité**. C’est le début de cet identifiant qui compte, pas le nom affiché ni l’icône.
+
+- **L’identifiant commence par `cover.` :** Home Assistant reconnaît déjà le volet. Ouvrez les paramètres **de l’entité** à l’aide de la roue dentée. Dans **Afficher en tant que** (le libellé peut varier), choisissez le type d’équipement : un store à lames (`blind`) ou un volet roulant (`shutter`), par exemple. Enregistrez, puis vérifiez la zone qui lui est attribuée. Les règles par pièce prennent en compte les classes `blind`, `shutter`, `shade` et `curtain`. Sans classe, vous pouvez sélectionner le volet individuellement ou l’ajouter à un groupe du planificateur, mais il ne sera pas inclus automatiquement dans une règle par pièce. À défaut d’une zone propre à l’entité, celle de l’appareil s’applique. [Home Assistant : modifier la classe d’un volet](https://www.home-assistant.io/integrations/cover/#changing-the-device-class-of-a-cover)
+- **L’identifiant commence par `switch.` ou `button.` :** Changer le nom, l’icône ou `device_class` ne suffit pas à créer une entité `cover.`. Cherchez d’abord un mode **volet roulant** ou **Cover** dans l’interface de l’appareil ou dans les options de l’intégration. Suivez la procédure du fabricant, puis consultez à nouveau les entités. Par exemple, sur un Shelly 2PM Gen3 compatible, l’interface Web du module propose **Settings → Device profile → Cover**. [Home Assistant : entités de type volet chez Shelly](https://www.home-assistant.io/integrations/shelly/#cover-entities)
+- **Aucun mode volet :** Si le moteur dispose déjà de commandes distinctes et fiables pour ouvrir, fermer et arrêter, vous pouvez créer une entité volet à partir d’un modèle dans **Paramètres → Appareils et services → Entrées (assistants) → Créer une entrée → Modèle (Template)**. Affectez les commandes existantes aux trois actions, choisissez la classe, puis sélectionnez la nouvelle entité `cover.` dans Theme Studio. Ne renseignez une position que si vous disposez d’un retour réel. Une seule impulsion dont l’effet dépend de l’état du moteur ne remplace pas trois commandes fiables. Ne programmez pas le volet avant de les avoir essayées. [Home Assistant : créer une entité à partir d’un modèle](https://www.home-assistant.io/integrations/template/#creating-a-template-helper-from-the-user-interface) · [Options du modèle de volet](https://www.home-assistant.io/integrations/template/#cover)
+
+<!-- Capture à ajouter : réglages de l’entité Home Assistant, avec l’identifiant et la liste du type d’affichage. -->
+
+Si une entité `cover.` n’a pas d’identifiant unique et que le choix du type n’est pas disponible, indiquez la classe dans `configuration.yaml`, sous les clés `homeassistant:` et `customize:` existantes. Ne dupliquez pas ces clés. Si `customize: !include customize.yaml` est déjà configuré, ajoutez uniquement l’entrée commençant par `cover.…` dans ce fichier. Vérifiez la configuration avant de recharger la configuration de base de Home Assistant. Cette modification ne change pas les commandes du relais. [Home Assistant : personnaliser une entité en YAML](https://www.home-assistant.io/integrations/homeassistant/#editing-entity-settings-in-yaml)
+
+```yaml
+homeassistant:
+  customize:
+    cover.easywave_neo_motor_1_neu:
+      device_class: blind
+```
+
+Pour contrôler le résultat, recherchez l’entité dans **Outils de développement → États** et vérifiez la présence de `device_class: blind` ou de la classe choisie. Ne modifiez pas l’état manuellement dans cet écran : cela ne change ni le type ni la configuration permanente. De retour dans le planificateur, cliquez sur **Recharger**.
+
+### Calibrer un volet sans carte sur le tableau de bord
+
+![Volet calibré avec ses temps de course et son modèle](../images/v012/planner-covers.png)
+
+1. Ouvrez **Theme Studio → Planificateur de volets → Volets**. Choisissez **Calibrer**, ou **Recalibrer** si des temps de course existent déjà. Un volet qui sait atteindre une position donnée n’a pas besoin d’être calibré ici.
+2. Placez le volet à mi-course. Sélectionnez **Démarrer le contrôle passif**, puis utilisez la commande murale : **ouvrir → arrêter → fermer → arrêter**. Attendez que chaque étape soit reconnue. Si l’arrêt n’est pas détecté, ne poursuivez pas.
+3. Pour mesurer l’ouverture, partez du volet complètement fermé et sélectionnez **Chronométrer l’ouverture**. Lancez le mouvement depuis la commande murale et ne validez la mesure qu’à l’arrivée en butée. Partez ensuite du volet complètement ouvert et répétez l’opération avec **Chronométrer la fermeture**. Vous pouvez aussi saisir les durées déjà mesurées en secondes.
+4. Une fois le volet à l’arrêt, indiquez sous **Position en butée connue** s’il est réellement ouvert ou fermé à fond. Cochez la confirmation et cliquez sur **Enregistrer**. La liste indique alors **Calibré**. Restez à proximité lors du premier essai programmé.
+
+### Avant la première manœuvre programmée
+
+- **Avec réglage de position intégré :** Testez sur place l’ouverture, la fermeture et l’arrêt. Ne programmez une ouverture à 50 % qu’après avoir vérifié que le moteur sait atteindre cette position depuis Home Assistant.
+- **Sans retour de position :** Renseignez les durées des deux courses dans **Volets → Calibrer**, ou utilisez l’éditeur de carte Theme Studio. Pendant le **Contrôle passif de l’actionneur**, Theme Studio observe les états. À l’interrupteur mural, faites une ouverture, un arrêt, une fermeture, puis un nouvel arrêt ; confirmez le résultat. Pour l’apprentissage, partez de la butée opposée et sélectionnez **Fin de course atteinte et arrêter** à l’arrivée. Avant de programmer un mouvement temporisé, amenez réellement le volet en butée et choisissez **Marquer comme fermé** ou **Marquer comme ouvert** dans la carte. Cette action enregistre sa position sans le faire bouger. Sans temps de course enregistrés ou sans position de référence, le planificateur ne lance pas la manœuvre. Le pourcentage reste une estimation. L’arrêt de sécurité limite l’apprentissage à 60 secondes.
+- Restez à proximité pour le premier essai programmé. Si l’arrêt, le sens de marche ou les fins de course ne sont pas fiables, laissez la règle désactivée. La programmation ne remplace ni les fins de course ni la protection contre le coincement.
+
+### Créer et gérer une règle
+
+1. Cliquez sur **Nouvelle règle**, donnez-lui un nom et sélectionnez un volet, une pièce ou un groupe. Les pièces et leurs photos sont reprises de Home Assistant. Créez vos propres groupes dans **Groupes**. En ouvrant une pièce, **Modifier** mène aux règles du planificateur pour cette pièce ; la **Couleur du planning** est simplement un repère.
+2. Dans **Déclenchement → Répétition**, choisissez **Chaque semaine** et cochez les jours, ou **Une seule fois** et indiquez la date. Vous pouvez utiliser une heure fixe, le lever ou le coucher du soleil, avec un décalage en minutes. `−20` signifie 20 minutes avant ; `+20`, 20 minutes après. Pour une règle solaire ponctuelle, la date désigne le jour du lever ou du coucher avant décalage. La manœuvre peut donc tomber la veille ou le lendemain. Le calcul utilise la localisation et le fuseau horaire de Home Assistant.
+3. Sélectionnez **Ouvert**, **Fermé** ou **Ouverture partielle** (1 à 99 %). **Enregistrer et activer** met la nouvelle règle en service. Modifier une règle ne change pas son état d’activation. Une règle ponctuelle reste dans la liste une fois exécutée, sans se répéter.
+
+Le planning affiche la semaine en cours et la suivante. Sur téléphone, choisissez un jour en haut et passez d’une vue à l’autre en bas : **Planning**, **Règles**, **Groupes** et **Pièces**. Sélectionnez une manœuvre pour vérifier l’heure, le volet ou le groupe visé et l’ouverture demandée. Pour une règle récurrente, **Supprimer uniquement ce déplacement** ne retire que la manœuvre choisie ; **Supprimer toute la règle** efface la série. Pour modifier, désactiver ou supprimer une règle complète, ouvrez **Règles**.
+
+![Règles ponctuelles et récurrentes](../images/v012/planner-rules.png)
+
+![Vue des pièces avec les photos privées pixellisées](../images/v012/planner-rooms-redacted.png)
+
+### Vous êtes dehors ? Passez la prochaine fermeture
+
+Dans le planning, ouvrez **Exception ponctuelle** et sélectionnez le volet concerné, ou ouvrez **Détails → Planning** sur sa carte. Vérifiez la date et l’heure, utilisez **Passer la prochaine fermeture** et attendez la confirmation. L’exception ne vaut que pour ce volet à cette heure, même si la fermeture est programmée pour une pièce ou un groupe. Vous pouvez revenir sur votre choix avant l’heure prévue. Ce n’est pas un verrouillage permanent : les commandes murales, les autres automatisations et les fermetures suivantes restent actives.
+
+### Si le volet ne bouge pas à l’heure prévue
+
+- Vérifiez la date, l’heure, les jours cochés, l’activation de la règle et les exceptions. Les manœuvres manquées pendant une interruption de Home Assistant ne sont pas rattrapées.
+- Si deux règles demandent des positions différentes pour le même volet à la même minute, le planificateur signale les conflits qu’il détecte à l’enregistrement. Si le conflit existe encore à l’heure prévue, il ne lance pas ce volet. Les demandes identiques sont regroupées. Laissez un délai suffisant entre deux manœuvres d’un même volet : le contrôle ne couvre pas tous les chevauchements possibles des temps de course.
+- Le planificateur ne lance pas un volet indisponible, déjà en mouvement ou dépourvu de position de référence pour une manœuvre temporisée. Si le volet n’apparaît que hors des règles par pièce, vérifiez sa classe et sa zone dans Home Assistant.

@@ -1,14 +1,14 @@
-# Theme Studio 0.11.2 - Benutzerhandbuch
+# Theme Studio 0.12.0 - Benutzerhandbuch
 
 [English](USER_GUIDE.en.md) | **Deutsch** | [Français](GUIDE_UTILISATEUR.fr.md) | [Español](GUIA_USUARIO.es.md)
 
 [PDF herunterladen](../downloads/theme-studio-benutzerhandbuch-de.pdf) | [Aktuelle Version](https://github.com/CjonesLAB/ha-theme-studio/releases/latest) | [Fehler melden](https://github.com/CjonesLAB/ha-theme-studio/issues)
 
-Dieses Handbuch erklärt Theme Studio vollständig - von der Installation bis zur mobilen visuellen Dashboard-Gestaltung und sicheren Verwaltung vorhandener Altregeln. Es gilt für Version **0.11.2**.
+Dieses Handbuch erklärt Theme Studio vollständig - von der Installation bis zur mobilen visuellen Dashboard-Gestaltung und sicheren Verwaltung vorhandener Altregeln. Es gilt für Version **0.12.0**.
 
 > Vor Installation, Update oder größeren Designänderungen immer ein vollständiges Home-Assistant-Backup erstellen.
 
-![Theme Studio mit Profilen, Feineinstellungen und Dashboard-Vorschau](../images/v011/theme-studio-overview-v0111.png)
+![Theme Studio mit Profilen, Feineinstellungen und Dashboard-Vorschau](../images/v012/theme-studio-overview.png)
 
 ## Inhalt
 
@@ -25,6 +25,7 @@ Dieses Handbuch erklärt Theme Studio vollständig - von der Installation bis zu
 11. Administratorbezogene Einstellungen, Daten und Datenschutz
 12. Aktualisierung
 13. Fehlerbehebung und bewährte Vorgehensweise
+14. Jalousien und Rollläden planen
 
 ### Neu in 0.11.0
 
@@ -60,7 +61,7 @@ Die Jalousiekarte unterstützt normale Home-Assistant-Cover-Entitäten. Sie biet
 
 ![Jalousie-Details mit klaren Bedienelementen für Öffnen, Stopp und Schließen](../images/v011/cover-card-details-v0111.png)
 
-> Bei Cover-Entitäten ohne Positionsrückmeldung ist der angezeigte Prozentwert eine Schätzung auf Grundlage der manuell eingetragenen Laufzeit und wird mit `~` gekennzeichnet. Maßgeblich bleiben die physischen Endlagen und das Gerät selbst. Nach einer direkten Bedienung über die Karte führt Home Assistant den Fahrbefehl aus und sendet nach der berechneten Restfahrzeit genau einen Stopp-Befehl – auch wenn das Dashboard inzwischen geschlossen wurde. Die Zeitsteuerung wird nur freigegeben, wenn die Cover-Integration das Stoppen unterstützt und die passive Aktor-Prüfung bestätigt wurde. Nach einem Home-Assistant-Neustart wird eine noch gespeicherte Fahrt vorsorglich gestoppt.
+> Bei Cover-Entitäten ohne Positionsrückmeldung ist der angezeigte Prozentwert eine Schätzung auf Grundlage der manuell eingetragenen Laufzeit und wird mit `~` gekennzeichnet. Maßgeblich bleiben die physischen Endlagen und das Gerät selbst. Nach einer direkten Bedienung über die Karte führt Home Assistant den Fahrbefehl aus und sendet nach der berechneten Restfahrzeit einen Stopp-Befehl – auch wenn das Dashboard inzwischen geschlossen wurde. Wenn der Stopp eindeutig fehlschlägt, kann Home Assistant ihn erneut versuchen. Die Zeitsteuerung über die Karte wird nur freigegeben, wenn die Cover-Integration das Stoppen unterstützt und die passive Aktor-Prüfung bestätigt wurde. Nach einem Home-Assistant-Neustart versucht Home Assistant, eine noch gespeicherte Fahrt vorsorglich zu stoppen.
 
 ### Neu in 0.10.0
 
@@ -343,3 +344,69 @@ Bewährte Reihenfolge für neue Designs:
 8. Legacy-CSS nur zur Pflege bereits vorhandener Regeln öffnen.
 
 Für Supportanfragen sind Home-Assistant-Version, Theme-Studio-Version, Plattform, betroffene Dashboard-Art und relevante Protokollmeldungen hilfreich. Fehler können im [GitHub-Issue-Tracker](https://github.com/CjonesLAB/ha-theme-studio/issues) gemeldet werden.
+
+## 14. Jalousien und Rollläden planen
+
+Öffne als Home-Assistant-Administrator **Theme Studio → Jalousie-Planer**. Alternativ führt **Details → Zeitplan → Jalousie-Planer** auf der Theme-Studio-Jalousiekarte direkt zum Plan dieser Jalousie. Die Regeln werden in Home Assistant gespeichert und auch bei geschlossenem Dashboard ausgeführt. Für die Planung selbst brauchst du weder Helfer noch einen Blueprint oder eine zusätzliche Automation.
+
+**Brauche ich die Theme-Studio-Jalousie-Karte?** Nein. Eine Jalousie mit eigener Positionssteuerung kannst du direkt einplanen. Für ein Relais ohne Positionsrückmeldung öffnest du im **Jalousie-Planer → Jalousien → Einlernen**. Prüfe Auf, Stopp, Ab und Stopp am Wandtaster. Miss danach die Laufzeiten von Endlage zu Endlage oder trage sie ein, wähle die tatsächliche Endlage und bestätige. Die Werte werden pro Entität gespeichert und stehen auch einer später angelegten Karte zur Verfügung. Der Assistent sendet keine Fahrbefehle; eine bereits aktive Sicherheitsüberwachung bleibt beim erneuten Einlernen in Betrieb.
+
+![Wochenplan mit Öffnungs- und Schließfahrten](../images/v012/planner-week.png)
+
+### Das Relais ist in Home Assistant, fehlt aber im Planer
+
+Öffne **Einstellungen → Geräte & Dienste → Entitäten**, suche nach dem Empfänger, zum Beispiel „Easywave neo Motor 1 neu“, und prüfe die **Entitäts-ID**. Entscheidend ist der Anfang der ID, nicht der Anzeigename oder das Symbol.
+
+- **Die ID beginnt mit `cover.`:** Home Assistant kennt den Antrieb bereits. Öffne die Einstellungen **der Entität** über das Zahnrad. Wähle bei **Anzeigen als** (Bezeichnung je nach HA-Version) den passenden Typ: etwa **Jalousie** (`blind`) für Lamellen oder **Rollladen** (`shutter`) für einen Rollladen. Aktualisiere die Entität und prüfe ihre Bereichszuordnung. Für Raumregeln akzeptiert Theme Studio `blind`, `shutter`, `shade` und `curtain`. Ohne Geräteklasse lässt sich die Entität zwar einzeln oder in einer eigenen Planergruppe auswählen, wird aber nicht automatisch in eine Raumregel aufgenommen. Ein am Gerät gesetzter Bereich wird übernommen, sofern die Entität keinen eigenen Bereich hat. [Home Assistant: Geräteklasse einer Cover-Entität ändern](https://www.home-assistant.io/integrations/cover/#changing-the-device-class-of-a-cover)
+- **Die ID beginnt mit `switch.` oder `button.`:** Ein anderer Name, ein Rollladen-Symbol oder `device_class` macht daraus keine `cover.`-Entität. Prüfe zuerst in der Geräteoberfläche oder den Optionen der Herstellerintegration, ob dein Modell einen **Rollladen-/Cover-Modus** anbietet. Aktiviere ihn nach Herstelleranleitung und prüfe anschließend die Entitäten erneut. Bei einem unterstützten Shelly 2PM Gen3 befindet sich die Option beispielsweise in der Geräteoberfläche unter **Settings → Device profile → Cover**. [Home Assistant: Shelly-Cover-Entitäten](https://www.home-assistant.io/integrations/shelly/#cover-entities)
+- **Kein Cover-Modus verfügbar:** Wenn der Antrieb bereits getrennte, verlässliche Befehle zum Öffnen, Schließen und Stoppen hat, kannst du in Home Assistant unter **Einstellungen → Geräte & Dienste → Helfer → Helfer erstellen → Template** eine Cover-Entität (Jalousie/Rollladen) anlegen. Weise den drei Aktionen die vorhandenen Befehle zu, wähle die Geräteklasse und danach die neue `cover.`-Entität in Theme Studio. Trage eine Positionsrückmeldung nur ein, wenn es eine echte Messung gibt. Ein einzelner unklarer Umschaltimpuls ist kein zuverlässiger Ersatz für Öffnen, Schließen und Stopp. Verwende den Planer für diesen Antrieb erst, wenn alle Funktionen sicher geprüft sind. [Home Assistant: Template-Helfer anlegen](https://www.home-assistant.io/integrations/template/#creating-a-template-helper-from-the-user-interface) · [Optionen für Template-Cover](https://www.home-assistant.io/integrations/template/#cover)
+
+<!-- Screenshot später: HA-Entitätseinstellungen, Entitäts-ID und Auswahl „Anzeigen als“; nicht die Geräteeinstellungen. -->
+
+Fehlt bei einer vorhandenen `cover.`-Entität ohne eindeutige ID die Auswahl **Anzeigen als**, ist eine YAML-Anpassung möglich. Ergänze unter dem vorhandenen `homeassistant:`- und `customize:`-Abschnitt in `configuration.yaml` die tatsächliche ID; lege keine zweiten gleichnamigen Abschnitte an. Bei `customize: !include customize.yaml` gehört nur der Eintrag ab `cover.…` in diese Datei. Prüfe anschließend die Konfiguration und lade die Home-Assistant-Kernkonfiguration neu. Das ändert nur die Geräteklasse, nicht die Befehle des Antriebs. [Home Assistant: Entitätsanpassung per YAML](https://www.home-assistant.io/integrations/homeassistant/#editing-entity-settings-in-yaml)
+
+```yaml
+homeassistant:
+  customize:
+    cover.easywave_neo_motor_1_neu:
+      device_class: blind
+```
+
+Zum Gegencheck: **Entwicklerwerkzeuge → Zustände** öffnen und die echte Entität suchen. Bei einer Jalousie sollte dort zum Beispiel `device_class: blind` stehen. Verwende dafür nicht **Zustand setzen**: Das ändert weder den Gerätetyp noch die dauerhafte Konfiguration. Lade danach den Planer über **Neu laden** neu.
+
+### Jalousie ohne Dashboard-Karte einlernen
+
+![Bereits eingelernte Jalousie mit gespeicherten Laufzeiten und Modellangabe](../images/v012/planner-covers.png)
+
+1. Öffne **Theme Studio → Jalousie-Planer → Jalousien**. Wähle bei deiner Jalousie **Einlernen** oder **Erneut einlernen**. Bei eingebauter Positionssteuerung ist keine Lernfahrt nötig.
+2. Bringe die Jalousie in Mittelstellung. Klicke auf **Passive Prüfung starten** und betätige den Wandtaster: **Auf → Stopp → Ab → Stopp**. Warte nach jedem Druck auf die Anzeige. Wenn der Stopp nicht erkannt wird, fahre nicht mit der Einrichtung fort.
+3. Für die Öffnungszeit beginne ganz geschlossen und wähle **Öffnungsfahrt messen**. Starte am Wandtaster, warte bis zur tatsächlichen Endlage und übernimm den Messwert. Für die Schließzeit beginne ganz geöffnet und wiederhole den Ablauf mit **Schließfahrt messen**. Bereits gemessene Laufzeiten kannst du stattdessen in Sekunden eingeben.
+4. Wenn die Jalousie steht, wähle unter **Bekannte Endlage**, ob sie tatsächlich ganz geöffnet oder geschlossen ist. Setze das Bestätigungshäkchen und klicke auf **Speichern**. Die Liste zeigt anschließend **Eingelernt**. Teste die erste geplante Fahrt vor Ort.
+
+### Vor der ersten automatischen Fahrt
+
+- **Antrieb mit nativer Positionssteuerung:** Öffnen, Schließen und Stopp vor Ort testen. Eine Zielposition wie 50 % erst verwenden, wenn der Antrieb sie auch in Home Assistant anfahren kann.
+- **Antrieb ohne Positionsrückmeldung:** Beide Laufzeiten kannst du zentral unter **Jalousien → Einlernen** oder wie bisher in der Theme-Studio-Jalousiekarte hinterlegen. Bei der **Passiven Aktor-Prüfung** beobachtet Theme Studio nur die Zustände; du prüfst Auf, Stopp, Ab und Stopp am Wandschalter und bestätigst das Ergebnis. Zum Einlernen jeweils an der gegenüberliegenden Endlage beginnen und am Ziel **Endpunkt erreicht & stoppen** wählen. Vor einer Zeitfahrt die Jalousie tatsächlich in eine bekannte Endlage bringen und in den Kartendetails **Als geschlossen markieren** oder **Als geöffnet markieren** wählen. Das markiert die tatsächliche Position, es fährt den Motor nicht. Ohne gespeicherte Laufzeiten oder Positionsreferenz startet der Planer keine Zeitfahrt. Die Prozentanzeige bleibt eine Schätzung. Der Sicherheitsstopp begrenzt eine Lernfahrt auf 60 Sekunden.
+- Die erste geplante Fahrt unter Aufsicht testen. Wenn Stopp, Fahrtrichtung oder Endlagen nicht verlässlich funktionieren, die Regel deaktiviert lassen. Der Planer ersetzt weder die Motor-Endabschaltung noch einen Einklemmschutz.
+
+### Eine Regel anlegen und verwalten
+
+1. Wähle **Neue Regel**, gib ihr einen eindeutigen Namen und wähle als Ziel eine **Jalousie**, einen **Raum** oder eine **Gruppe**. Räume und ihre Bilder kommen aus Home Assistant. Eigene Gruppen legst du unter **Gruppen** an. Ein Klick auf einen Raum öffnet seine Details; **Bearbeiten** führt zu seinen Planerregeln, nicht in die Home-Assistant-Geräteeinstellungen. Die **Planerfarbe** dient nur der Orientierung.
+2. Unter **Zeitpunkt → Wiederholung** wählst du **Wöchentlich** mit Wochentagen oder **Einmalig** mit einem Datum. Beides funktioniert mit einer festen Uhrzeit oder mit Sonnenauf- bzw. -untergang und einem Versatz in Minuten. `−20` bedeutet 20 Minuten davor, `+20` 20 Minuten danach. Bei einer einmaligen Sonnenregel wählst du das Datum des Sonnenereignisses; der Versatz kann die Fahrt auf den vorherigen oder nächsten Kalendertag verschieben. Maßgeblich sind Standort und Zeitzone von Home Assistant.
+3. Wähle **Geöffnet**, **Geschlossen** oder **Teilöffnung** (1–99 %). **Speichern und aktivieren** schaltet eine neue Regel sofort ein; ein zweiter Klick ist nicht nötig. Beim Bearbeiten bleibt der bisherige Aktivierungsstatus erhalten. Eine einmalige Regel bleibt nach ihrer Fahrt in der Liste, wird aber nicht erneut ausgeführt.
+
+Im **Wochenplan** siehst du die aktuelle und die nächste Woche. Auf dem Handy wählst du oben den Tag und wechselst unten zwischen **Plan**, **Regeln**, **Gruppen** und **Räume**. Wähle eine Fahrt, um Zeit, Ziel und Öffnungsgrad zu prüfen. Beim Löschen einer wiederkehrenden Fahrt kannst du **Nur diese Fahrt löschen** oder **Ganze Regel löschen** wählen. Einzelne Fahrten wählst du dafür im Wochenplan; über **Regeln** kannst du eine ganze Regel bearbeiten, deaktivieren oder löschen.
+
+![Regeln für einmalige und wiederkehrende Fahrten](../images/v012/planner-rules.png)
+
+![Raumübersicht mit unkenntlich gemachten Fotos](../images/v012/planner-rooms-redacted.png)
+
+### Auf der Terrasse? Eine Schließfahrt auslassen
+
+Unter **Einmalige Ausnahme** im Wochenplan wählst du die betreffende Jalousie. Alternativ öffnest du auf ihrer Karte **Details → Zeitplan**. Prüfe Datum und Uhrzeit, wähle **Nächste Schließfahrt auslassen** und warte auf die Bestätigung. Die Ausnahme betrifft nur diese Jalousie zu dieser Zeit – auch wenn die Fahrt aus einer Raum- oder Gruppenregel stammt. Spätere Fahrten bleiben geplant; mit **Auslassen widerrufen** kannst du die Ausnahme vorab zurücknehmen. Das ist kein dauerhafter Aussperrschutz: Wandschalter, andere Automationen und spätere Fahrten werden dadurch nicht gesperrt.
+
+### Wenn eine Fahrt nicht ausgeführt wird
+
+- Prüfe zuerst Datum, Uhrzeit, Wochentag, Aktivierungsstatus und mögliche Ausnahmen. Nach einem Ausfall werden verpasste Fahrten nicht nachgeholt.
+- Treffen für dieselbe Jalousie in derselben Minute verschiedene Zielpositionen zusammen, meldet der Planer erkannte Konflikte beim Speichern. Bleibt zur Laufzeit ein Konflikt bestehen, fährt die betroffene Jalousie zu diesem Zeitpunkt nicht. Gleiche Zielpositionen werden zusammengefasst. Plane für dieselbe Jalousie zusätzlich ausreichend Abstand zwischen zwei Fahrten; die Konfliktprüfung ist keine Berechnung aller sich überlappenden Motorlaufzeiten.
+- Ist die Jalousie nicht verfügbar, fährt sie schon oder fehlt die Positionsreferenz für eine Zeitfahrt, startet der Planer sie nicht. Fehlt sie nur in der Raumregel, prüfe zuerst Geräteklasse und Bereich der Entität.

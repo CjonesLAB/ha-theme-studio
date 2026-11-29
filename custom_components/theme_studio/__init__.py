@@ -16,6 +16,7 @@ from .cover_motion import (
     CoverMotionManager,
     async_register_cover_motion_commands,
 )
+from .cover_planner import DATA_PLANNER, CoverPlanner, register_planner_commands
 from .websocket import (
     async_refresh_theme_registry,
     async_register_websocket_commands,
@@ -84,6 +85,11 @@ async def async_setup_entry(
         hass.data[DOMAIN][DATA_COVER_MOTION_MANAGER] = cover_motion_manager
         cover_motion_manager.schedule_recovery()
 
+    if DATA_PLANNER not in hass.data[DOMAIN]:
+        planner = CoverPlanner(hass, hass.data[DOMAIN][DATA_COVER_MOTION_MANAGER])
+        await planner.async_setup()
+        hass.data[DOMAIN][DATA_PLANNER] = planner
+
     if not hass.data[DOMAIN].get(DATA_STATIC_PATH_REGISTERED):
         frontend_path = Path(__file__).parent / "frontend"
 
@@ -119,6 +125,7 @@ async def async_setup_entry(
     if not hass.data[DOMAIN].get(DATA_WEBSOCKET_REGISTERED):
         async_register_websocket_commands(hass)
         async_register_cover_motion_commands(hass)
+        register_planner_commands(hass)
         hass.data[DOMAIN][DATA_WEBSOCKET_REGISTERED] = True
 
     try:
@@ -135,6 +142,9 @@ async def async_unload_entry(
 ) -> bool:
     """Unload a Theme Studio config entry."""
 
+    planner = hass.data.get(DOMAIN, {}).pop(DATA_PLANNER, None)
+    if planner is not None:
+        planner.close()
     cover_motion_manager = hass.data.get(DOMAIN, {}).pop(
         DATA_COVER_MOTION_MANAGER,
         None,

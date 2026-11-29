@@ -8,13 +8,20 @@ import re
 import time
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
+from dataclasses import dataclass
 from typing import Any
 
 import voluptuous as vol
 from homeassistant.auth.permissions.const import POLICY_CONTROL, POLICY_READ
 from homeassistant.components import websocket_api
 from homeassistant.components.cover import CoverEntityFeature
-from homeassistant.core import EVENT_STATE_CHANGED, Context, HomeAssistant, callback
+from homeassistant.core import (
+    EVENT_STATE_CHANGED,
+    Context,
+    CoreState,
+    HomeAssistant,
+    callback,
+)
 from homeassistant.exceptions import Unauthorized
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.event import async_track_state_change_event
@@ -35,6 +42,28 @@ STOP_RETRY_DELAY = 0.5
 MOVE_CALL_TIMEOUT = 10.0
 EVENT_COVER_POSITION_CHANGED = "theme_studio_cover_position_changed"
 _COVER_ENTITY_PATTERN = re.compile(r"^cover\.[a-z0-9_]+$")
+_SETUP_STATES = ("opening", "stopped", "closing", "stopped")
+PLANNER_COVER_CLASSES = {None, "blind", "shade", "shutter", "curtain"}
+
+
+@dataclass
+class PassiveCoverCheck:
+    """Short-lived evidence from Home Assistant, owned by one connection."""
+
+    owner: object
+    send: Callable[[dict], None]
+    expires: asyncio.TimerHandle
+    steps: int = 0
+
+    def observe(self, state: str) -> None:
+        if state in {"unknown", "unavailable", ""}:
+            self.steps = 0
+        elif self.steps < len(_SETUP_STATES):
+            if state == _SETUP_STATES[self.steps]:
+                self.steps += 1
+            else:
+                self.steps = int(state == "opening")
+        self.send({"state": state, "steps": self.steps})
 
 
 class CoverMotionManager:
@@ -55,10 +84,13 @@ class CoverMotionManager:
             hass,
             STORAGE_VERSION,
             STORAGE_KEY,
+            atomic_writes=True,
         )
         self._active: dict[str, dict[str, Any]] = {}
         self._positions: dict[str, float] = {}
         self._travel_times: dict[str, dict[str, float]] = {}
+        self._central_setup: set[str] = set()
+        self._setup_checks: dict[str, PassiveCoverCheck] = {}
         self._tasks: dict[str, asyncio.Task[None]] = {}
         self._move_tasks: dict[str, asyncio.Task[None]] = {}
         self._stop_after_move: set[str] = set()
@@ -114,6 +146,16 @@ class CoverMotionManager:
                 "opening": float(opening),
                 "closing": float(closing),
             }
+        central = raw.get("central_setup", []) if isinstance(raw, dict) else []
+        self._central_setup = (
+            {
+                key
+                for key in central
+                if isinstance(key, str) and key in self._travel_times
+            }
+            if isinstance(central, list)
+            else set()
+        )
         if self._cancel_state_listener is None:
             self._cancel_state_listener = self.hass.bus.async_listen(
                 EVENT_STATE_CHANGED,
@@ -134,6 +176,8 @@ class CoverMotionManager:
         entity_id = self._validate_entity_id(entity_id)
         self._validate_entity_exists(entity_id)
         async with self._lock_for(entity_id):
+            if entity_id in self._central_setup or entity_id in self._setup_checks:
+                return  # An older dashboard is not authoritative for a central setup.
             if not enabled:
                 self._travel_times.pop(entity_id, None)
             else:
@@ -141,9 +185,13 @@ class CoverMotionManager:
                 opening = float(opening_time) if opening_time is not None else 0.0
                 closing = float(closing_time) if closing_time is not None else 0.0
                 if not 0.1 <= opening <= MAX_TRAVEL_TIME:
-                    raise vol.Invalid("Opening time must be between 0.1 and 600 seconds")
+                    raise vol.Invalid(
+                        "Opening time must be between 0.1 and 600 seconds"
+                    )
                 if not 0.1 <= closing <= MAX_TRAVEL_TIME:
-                    raise vol.Invalid("Closing time must be between 0.1 and 600 seconds")
+                    raise vol.Invalid(
+                        "Closing time must be between 0.1 and 600 seconds"
+                    )
                 self._travel_times[entity_id] = {
                     "opening": opening,
                     "closing": closing,
@@ -155,11 +203,15 @@ class CoverMotionManager:
         """Turn configured physical state changes into monitored movements."""
 
         entity_id = str(event.data.get("entity_id") or "")
+        old_state = str(getattr(event.data.get("old_state"), "state", "") or "")
+        new_state = str(getattr(event.data.get("new_state"), "state", "") or "")
+        if self._active.get(entity_id, {}).get("recovery_pending"):
+            return
+        if old_state != new_state and (check := self._setup_checks.get(entity_id)):
+            check.observe(new_state)
         durations = self._travel_times.get(entity_id)
         if not durations:
             return
-        old_state = str(getattr(event.data.get("old_state"), "state", "") or "")
-        new_state = str(getattr(event.data.get("new_state"), "state", "") or "")
         old_moving = old_state in {"opening", "closing"}
         new_moving = new_state in {"opening", "closing"}
         if new_moving and new_state != old_state:
@@ -178,7 +230,11 @@ class CoverMotionManager:
                 ),
                 f"Theme Studio observe wall movement: {entity_id}",
             )
-        elif old_moving and not new_moving and new_state not in {"unknown", "unavailable"}:
+        elif (
+            old_moving
+            and not new_moving
+            and new_state not in {"unknown", "unavailable"}
+        ):
             fallback = self._calculate_active_position(entity_id)
             if fallback is None:
                 fallback = self._positions.get(entity_id, 50.0)
@@ -208,9 +264,6 @@ class CoverMotionManager:
         if self._cancel_recovery_listener is not None:
             self._cancel_recovery_listener()
             self._cancel_recovery_listener = None
-        if self._cancel_state_listener is not None:
-            self._cancel_state_listener()
-            self._cancel_state_listener = None
         missing_entities: set[str] = set()
         for entity_id in tuple(self._active):
             if self.hass.states.get(entity_id) is None:
@@ -241,6 +294,7 @@ class CoverMotionManager:
                     motion_stopped=True,
                 )
         if missing_entities:
+
             @callback
             def _retry_recovery(_event: Any) -> None:
                 self.hass.async_create_task(
@@ -275,6 +329,12 @@ class CoverMotionManager:
         fallback = self._validate_position(fallback_position)
         lock = self._lock_for(entity_id)
         async with lock:
+            if entity_id in self._setup_checks:
+                raise vol.Invalid("A passive cover check is running")
+            if entity_id in self._central_setup:
+                if entity_id not in self._positions:
+                    raise vol.Invalid("A known starting position is required")
+                seconds = self._travel_times[entity_id][direction]
             self._reject_pending_move(entity_id)
             if entity_id in self._active:
                 await self._async_stop_locked(entity_id, context=context)
@@ -298,6 +358,166 @@ class CoverMotionManager:
             )
         return {"duration": remaining_duration, "position": position, "moved": True}
 
+    def planner_reference(self, entity_id: str) -> tuple[float | None, bool]:
+        """Return the current estimate and whether a timed move has a reference."""
+        return (
+            self._calculate_active_position(entity_id),
+            entity_id in self._travel_times and entity_id in self._positions,
+        )
+
+    def cover_setup_details(self, entity_id: str) -> dict | None:
+        times = self._travel_times.get(entity_id)
+        return {**times, "central": entity_id in self._central_setup} if times else None
+
+    def begin_cover_setup(
+        self, entity_id: str, owner: object, send: Callable
+    ) -> PassiveCoverCheck:
+        entity_id = self._validate_entity_id(entity_id)
+        self._check_setup_idle(entity_id)
+        if entity_id in self._setup_checks or self._lock_for(entity_id).locked():
+            raise vol.Invalid("A cover check is already running")
+
+        def expire() -> None:
+            self.end_cover_setup(entity_id, owner)
+            send({"expired": True})
+
+        timer = asyncio.get_running_loop().call_later(15 * 60, expire)
+        check = PassiveCoverCheck(owner, send, timer)
+        self._setup_checks[entity_id] = check
+        return check
+
+    def end_cover_setup(
+        self, entity_id: str, owner: object, expected: PassiveCoverCheck | None = None
+    ) -> None:
+        if (
+            (check := self._setup_checks.get(entity_id))
+            and check.owner is owner
+            and (expected is None or check is expected)
+        ):
+            self._setup_checks.pop(entity_id)
+            check.expires.cancel()
+
+    def _check_setup_idle(self, entity_id: str) -> None:
+        state = self._validate_entity_exists(entity_id)
+        features = int(state.attributes.get("supported_features", 0) or 0)
+        required = (
+            CoverEntityFeature.OPEN | CoverEntityFeature.CLOSE | CoverEntityFeature.STOP
+        )
+        if (
+            (features & required) != required
+            or state.attributes.get("device_class") not in PLANNER_COVER_CLASSES
+            or features & CoverEntityFeature.SET_POSITION
+            or isinstance(state.attributes.get("current_position"), int | float)
+            or state.state not in {"open", "closed", "stopped"}
+            or entity_id in self._active
+        ):
+            raise vol.Invalid("Cover is not ready for passive setup")
+        self._reject_pending_move(entity_id)
+
+    async def async_save_cover_setup(
+        self,
+        entity_id: str,
+        owner: object,
+        opening: float,
+        closing: float,
+        position: int,
+    ) -> None:
+        entity_id = self._validate_entity_id(entity_id)
+        if not all(
+            type(value) in (int, float) and 0.1 <= value <= MAX_TRAVEL_TIME
+            for value in (opening, closing)
+        ):
+            raise vol.Invalid("Invalid cover travel time")
+        if type(position) is not int or position not in (0, 100):
+            raise vol.Invalid("A known end position is required")
+        async with self._lock_for(entity_id):
+            check = self._setup_checks.get(entity_id)
+            if (
+                check is None
+                or check.owner is not owner
+                or check.steps != len(_SETUP_STATES)
+            ):
+                raise vol.Invalid("Complete the passive check first")
+            self._check_setup_idle(entity_id)
+            if position == 100 and self.hass.states.get(entity_id).state == "closed":
+                raise vol.Invalid("The cover reports that it is closed")
+            old_times = self._travel_times.get(entity_id)
+            old_position = self._positions.get(entity_id)
+            was_central = entity_id in self._central_setup
+            self._travel_times[entity_id] = {"opening": opening, "closing": closing}
+            self._positions[entity_id] = position
+            self._central_setup.add(entity_id)
+            try:
+                if getattr(self.hass, "state", None) is CoreState.stopping:
+                    raise OSError("Home Assistant is stopping")
+                await self._async_save()
+                stored = await self._store.async_load()
+                if (
+                    not isinstance(stored, dict)
+                    or entity_id not in stored.get("central_setup", [])
+                    or stored.get("travel_times", {}).get(entity_id)
+                    != self._travel_times.get(entity_id)
+                    or stored.get("positions", {}).get(entity_id) != position
+                ):
+                    raise OSError("Could not confirm cover setup storage")
+            except (Exception, asyncio.CancelledError):
+                if old_times is None:
+                    self._travel_times.pop(entity_id, None)
+                else:
+                    self._travel_times[entity_id] = old_times
+                if old_position is None:
+                    self._positions.pop(entity_id, None)
+                else:
+                    self._positions[entity_id] = old_position
+                if not was_central:
+                    self._central_setup.discard(entity_id)
+                raise
+            self._publish_position(entity_id, position)
+            self.end_cover_setup(entity_id, owner)
+
+    async def async_start_planned(self, entity_id: str, target: float) -> bool:
+        """Start an unattended timed move only from a server-known position."""
+        entity_id = self._validate_entity_id(entity_id)
+        target = self._validate_position(target)
+        async with self._lock_for(entity_id):
+            state = self.hass.states.get(entity_id)
+            times = self._travel_times.get(entity_id)
+            position = self._positions.get(entity_id)
+            pending = self._move_tasks.get(entity_id)
+            if (
+                state is None
+                or state.state in {"unknown", "unavailable", "opening", "closing"}
+                or not times
+                or position is None
+                or entity_id in self._active
+                or entity_id in self._setup_checks
+                or (pending is not None and not pending.done())
+                or abs(target - position) < 1
+            ):
+                return False
+            self._validate_stop_support(entity_id)
+            direction = "opening" if target > position else "closing"
+            features = int(state.attributes.get("supported_features", 0) or 0)
+            required = (
+                CoverEntityFeature.OPEN
+                if direction == "opening"
+                else CoverEntityFeature.CLOSE
+            )
+            if not features & required:
+                return False
+            seconds = times[direction]
+            await self._async_begin_and_issue_motion_locked(
+                entity_id,
+                direction,
+                max(0.1, round(seconds * abs(target - position) / 100, 3)),
+                kind="timed",
+                start_position=position,
+                full_duration=seconds,
+                target_position=target,
+                context=None,
+            )
+            return True
+
     async def async_observe_external(
         self,
         entity_id: str,
@@ -318,15 +538,17 @@ class CoverMotionManager:
             raise vol.Invalid("Cover travel time must be between 0.1 and 600 seconds")
         fallback = self._validate_position(fallback_position)
         async with self._lock_for(entity_id):
+            unreferenced = False
+            if entity_id in self._central_setup:
+                seconds = self._travel_times[entity_id][direction]
+                unreferenced = entity_id not in self._positions
             details = self._active.get(entity_id)
             if details and details.get("direction") == direction:
                 active_position = self._calculate_active_position(entity_id)
                 return {
                     "duration": float(details.get("duration", seconds)),
                     "position": (
-                        active_position
-                        if active_position is not None
-                        else fallback
+                        active_position if active_position is not None else fallback
                     ),
                     "moved": True,
                 }
@@ -346,7 +568,7 @@ class CoverMotionManager:
             )
             remaining_duration = (
                 seconds
-                if remaining_fraction <= 0
+                if unreferenced or remaining_fraction <= 0
                 else max(0.1, round(seconds * remaining_fraction, 3))
             )
             await self._async_begin_motion_locked(
@@ -357,6 +579,7 @@ class CoverMotionManager:
                 start_position=position,
                 full_duration=seconds,
                 context=context,
+                unreferenced=unreferenced,
             )
             self._tasks[entity_id] = self.hass.async_create_background_task(
                 self._async_wait_and_stop(entity_id, remaining_duration, context),
@@ -381,13 +604,19 @@ class CoverMotionManager:
         fallback = self._validate_position(fallback_position)
         async with self._lock_for(entity_id):
             details = self._active.get(entity_id)
+            if details is not None and details.get("planner_stop_pending"):
+                # The timer owns this stop and will publish its result.
+                return None
+            if details is None and entity_id in self._positions:
+                # Another observer or the timer already recorded this stop.
+                return self._positions[entity_id]
             position = self._calculate_active_position(entity_id)
             await self._async_cancel_timer(entity_id)
             if details and details.get("kind") == "learning":
                 position = None
                 self._positions.pop(entity_id, None)
             else:
-                if details is None:
+                if details is None and entity_id not in self._central_setup:
                     position = fallback
                 if position is not None:
                     self._positions[entity_id] = position
@@ -412,6 +641,8 @@ class CoverMotionManager:
             raise vol.Invalid("Unsupported cover direction")
         lock = self._lock_for(entity_id)
         async with lock:
+            if entity_id in self._setup_checks or entity_id in self._central_setup:
+                raise vol.Invalid("Use the central setup for this cover")
             self._reject_pending_move(entity_id)
             if entity_id in self._active:
                 await self._async_stop_locked(entity_id, context=context)
@@ -475,7 +706,9 @@ class CoverMotionManager:
             await self._async_issue_stop(entity_id, context=context)
         async with lock:
             pending_move = self._move_tasks.get(entity_id)
-            issue_stop = not immediate_stop_sent or pending_move is None or pending_move.done()
+            issue_stop = (
+                not immediate_stop_sent or pending_move is None or pending_move.done()
+            )
             position = await self._async_stop_locked(
                 entity_id,
                 context=context,
@@ -541,7 +774,9 @@ class CoverMotionManager:
         normalized = self._validate_position(position)
         async with self._lock_for(entity_id):
             if entity_id in self._active:
-                raise vol.Invalid("Position cannot be changed while the cover is moving")
+                raise vol.Invalid(
+                    "Position cannot be changed while the cover is moving"
+                )
             self._positions[entity_id] = normalized
             await self._async_save()
             self._publish_position(entity_id, normalized)
@@ -556,6 +791,12 @@ class CoverMotionManager:
         if self._cancel_recovery_listener is not None:
             self._cancel_recovery_listener()
             self._cancel_recovery_listener = None
+        if self._cancel_state_listener is not None:
+            self._cancel_state_listener()
+            self._cancel_state_listener = None
+        for check in self._setup_checks.values():
+            check.expires.cancel()
+        self._setup_checks.clear()
 
         for entity_id in tuple(self._active):
             try:
@@ -591,6 +832,8 @@ class CoverMotionManager:
             move_task = self._move_tasks.get(entity_id)
             immediate_stop_sent = move_task is not None and not move_task.done()
             if immediate_stop_sent:
+                if "target_position" in details:
+                    details["planner_stop_pending"] = True
                 self._stop_after_move.add(entity_id)
                 await self._async_issue_stop_with_retries(
                     entity_id,
@@ -602,15 +845,22 @@ class CoverMotionManager:
                 if self._active.get(entity_id) is not details:
                     return
                 pending_move = self._move_tasks.get(entity_id)
-                if not immediate_stop_sent or pending_move is None or pending_move.done():
+                if (
+                    not immediate_stop_sent
+                    or pending_move is None
+                    or pending_move.done()
+                ):
                     await self._async_issue_stop_with_retries(
                         entity_id,
                         context=context,
                     )
                     self._stop_after_move.discard(entity_id)
-                if details.get("kind") in {"timed", "external"}:
-                    self._positions[entity_id] = (
-                        100.0 if details.get("direction") == "opening" else 0.0
+                if details.get("kind") in {"timed", "external"} and not details.get(
+                    "unreferenced"
+                ):
+                    self._positions[entity_id] = details.get(
+                        "target_position",
+                        (100.0 if details.get("direction") == "opening" else 0.0),
                     )
                 else:
                     self._positions.pop(entity_id, None)
@@ -632,6 +882,7 @@ class CoverMotionManager:
             async with self._lock_for(entity_id):
                 current = self._active.get(entity_id)
                 if details is not None and current is details:
+                    details.pop("planner_stop_pending", None)
                     current["stop_failed"] = True
                     await self._async_save()
                     marked_failed = True
@@ -664,6 +915,8 @@ class CoverMotionManager:
         start_position: float,
         full_duration: float | None,
         context: Context | None,
+        target_position: float | None = None,
+        unreferenced: bool = False,
     ) -> None:
         await self._async_cancel_timer(entity_id)
         started_at = self._clock()
@@ -675,7 +928,12 @@ class CoverMotionManager:
             "full_duration": full_duration,
             "started_at": started_at,
         }
-        self._positions[entity_id] = start_position
+        if target_position is not None:
+            self._active[entity_id]["target_position"] = target_position
+        if unreferenced:
+            self._active[entity_id]["unreferenced"] = True
+        else:
+            self._positions[entity_id] = start_position
         await self._async_save()
         self.hass.bus.async_fire(
             EVENT_COVER_POSITION_CHANGED,
@@ -698,6 +956,7 @@ class CoverMotionManager:
         start_position: float,
         full_duration: float | None,
         context: Context | None,
+        target_position: float | None = None,
     ) -> None:
         """Prepare and issue one move without exposing a Stop race window."""
 
@@ -709,6 +968,7 @@ class CoverMotionManager:
             start_position=start_position,
             full_duration=full_duration,
             context=context,
+            target_position=target_position,
         )
         details = self._active[entity_id]
         move_task = self.hass.async_create_task(
@@ -828,7 +1088,11 @@ class CoverMotionManager:
     ) -> float | None:
         details = self._active.get(entity_id)
         position = self._calculate_active_position(entity_id)
-        if details is None and fallback_position is not None:
+        if (
+            details is None
+            and fallback_position is not None
+            and entity_id not in self._central_setup
+        ):
             position = fallback_position
         if issue_stop:
             await self._async_issue_stop(entity_id, context=context)
@@ -841,7 +1105,9 @@ class CoverMotionManager:
         self._active.pop(entity_id, None)
         self._learning_started.pop(entity_id, None)
         await self._async_save()
-        final_position = position if position is not None else self._positions.get(entity_id)
+        final_position = (
+            position if position is not None else self._positions.get(entity_id)
+        )
         self._publish_position(
             entity_id,
             final_position,
@@ -915,6 +1181,8 @@ class CoverMotionManager:
         }
         if self._travel_times:
             data["travel_times"] = dict(self._travel_times)
+        if self._central_setup:
+            data["central_setup"] = sorted(self._central_setup)
         await self._store.async_save(data)
 
     def _publish_position(
@@ -928,6 +1196,8 @@ class CoverMotionManager:
         """Notify every open dashboard about the shared estimated position."""
 
         data: dict[str, Any] = {"entity_id": entity_id, "position": position}
+        if entity_id in self._central_setup:
+            data["central_setup"] = self.cover_setup_details(entity_id)
         if motion_stopped:
             data["motion_stopped"] = True
         if stop_failed:
@@ -953,13 +1223,17 @@ class CoverMotionManager:
         details = self._active.get(entity_id)
         if not details or details.get("kind") not in {"timed", "external"}:
             return self._positions.get(entity_id)
+        if details.get("unreferenced"):
+            return None
         full_duration = details.get("full_duration")
         if not isinstance(full_duration, int | float) or full_duration <= 0:
             return self._positions.get(entity_id)
         elapsed = max(0.0, self._clock() - float(details.get("started_at", 0.0)))
         delta = min(100.0, elapsed / float(full_duration) * 100.0)
         start = float(details.get("start_position", 0.0))
-        position = start + delta if details.get("direction") == "opening" else start - delta
+        position = (
+            start + delta if details.get("direction") == "opening" else start - delta
+        )
         return round(max(0.0, min(100.0, position)), 1)
 
     @staticmethod
@@ -1262,7 +1536,10 @@ async def websocket_cover_position_get(
     except Exception as error:  # noqa: BLE001 - return a stable card error
         connection.send_error(msg["id"], "cover_position_get_failed", str(error))
         return
-    connection.send_result(msg["id"], {"position": position})
+    result = {"position": position}
+    if entity_id in manager._central_setup:
+        result["central_setup"] = manager.cover_setup_details(entity_id)
+    connection.send_result(msg["id"], result)
 
 
 @websocket_api.websocket_command(
@@ -1310,7 +1587,10 @@ def websocket_cover_subscribe_position(
 
     entity_id = msg["entity_id"]
     _check_read_permission(connection, entity_id)
-    if not _COVER_ENTITY_PATTERN.fullmatch(entity_id) or hass.states.get(entity_id) is None:
+    if (
+        not _COVER_ENTITY_PATTERN.fullmatch(entity_id)
+        or hass.states.get(entity_id) is None
+    ):
         connection.send_error(
             msg["id"],
             "cover_not_found",
@@ -1330,7 +1610,89 @@ def websocket_cover_subscribe_position(
     )
     connection.send_result(msg["id"])
     manager: CoverMotionManager = hass.data[DOMAIN][DATA_COVER_MOTION_MANAGER]
-    connection.send_event(msg["id"], manager.position_snapshot(entity_id))
+    result = manager.position_snapshot(entity_id)
+    if entity_id in manager._central_setup:
+        result["central_setup"] = manager.cover_setup_details(entity_id)
+    connection.send_event(msg["id"], result)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "theme_studio/cover/setup_check",
+        vol.Required("entity_id"): cv.entity_id,
+    }
+)
+@websocket_api.require_admin
+@callback
+def websocket_cover_setup_check(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict
+) -> None:
+    entity = msg["entity_id"]
+    _check_control_permission(connection, entity)
+    manager = hass.data.get(DOMAIN, {}).get(DATA_COVER_MOTION_MANAGER)
+    if manager is None:
+        connection.send_error(msg["id"], "not_ready", "Cover setup not ready")
+        return
+
+    def send(event: dict) -> None:
+        connection.send_event(msg["id"], event)
+
+    try:
+        check = manager.begin_cover_setup(entity, connection, send)
+    except vol.Invalid:
+        connection.send_error(
+            msg["id"], "cover_setup_unavailable", "Cover not ready for setup"
+        )
+        return
+    connection.subscriptions[msg["id"]] = lambda: manager.end_cover_setup(
+        entity, connection, check
+    )
+    connection.send_result(msg["id"])
+    send({"state": hass.states.get(entity).state, "steps": 0})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "theme_studio/cover/setup_save",
+        vol.Required("entity_id"): cv.entity_id,
+        vol.Required("opening_time"): vol.All(
+            vol.Any(float, int), vol.Range(min=0.1, max=MAX_TRAVEL_TIME)
+        ),
+        vol.Required("closing_time"): vol.All(
+            vol.Any(float, int), vol.Range(min=0.1, max=MAX_TRAVEL_TIME)
+        ),
+        vol.Required("position"): vol.In((0, 100)),
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def websocket_cover_setup_save(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict
+) -> None:
+    entity = msg["entity_id"]
+    _check_control_permission(connection, entity)
+    manager = hass.data.get(DOMAIN, {}).get(DATA_COVER_MOTION_MANAGER)
+    if manager is None:
+        connection.send_error(msg["id"], "not_ready", "Cover setup not ready")
+        return
+    try:
+        await manager.async_save_cover_setup(
+            entity,
+            connection,
+            msg["opening_time"],
+            msg["closing_time"],
+            msg["position"],
+        )
+    except vol.Invalid:
+        connection.send_error(
+            msg["id"], "cover_setup_invalid", "Check not complete or cover is not idle"
+        )
+        return
+    except Exception:
+        _LOGGER.exception("Could not save passive cover setup")
+        connection.send_error(msg["id"], "save_failed", "Could not save cover setup")
+        return
+    connection.send_result(msg["id"])
 
 
 @callback
@@ -1347,3 +1709,5 @@ def async_register_cover_motion_commands(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, websocket_cover_position_get)
     websocket_api.async_register_command(hass, websocket_cover_position_set)
     websocket_api.async_register_command(hass, websocket_cover_subscribe_position)
+    websocket_api.async_register_command(hass, websocket_cover_setup_check)
+    websocket_api.async_register_command(hass, websocket_cover_setup_save)

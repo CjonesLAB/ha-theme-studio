@@ -85,6 +85,10 @@ async def test_setup_registers_frontend_resources_only_once(monkeypatch) -> None
     register_panel = AsyncMock()
     register_websockets = Mock()
     register_cover_motion = Mock()
+    register_planner = Mock()
+    planner = SimpleNamespace(async_setup=AsyncMock())
+    monkeypatch.setattr(theme_studio, "CoverPlanner", Mock(return_value=planner))
+    monkeypatch.setattr(theme_studio, "register_planner_commands", register_planner)
     cover_motion_manager = SimpleNamespace(
         async_setup=AsyncMock(),
         schedule_recovery=Mock(),
@@ -132,6 +136,8 @@ async def test_setup_registers_frontend_resources_only_once(monkeypatch) -> None
     register_panel.assert_awaited_once()
     register_websockets.assert_called_once_with(hass)
     register_cover_motion.assert_called_once_with(hass)
+    register_planner.assert_called_once_with(hass)
+    planner.async_setup.assert_awaited_once()
     cover_motion_manager_factory.assert_called_once_with(hass)
     cover_motion_manager.async_setup.assert_awaited_once()
     cover_motion_manager.schedule_recovery.assert_called_once_with()
@@ -155,6 +161,7 @@ async def test_setup_survives_theme_registry_refresh_failure(
                 theme_studio.DATA_EFFECTS_MODULE_REGISTERED: True,
                 theme_studio.DATA_WEBSOCKET_REGISTERED: True,
                 theme_studio.DATA_COVER_MOTION_MANAGER: SimpleNamespace(),
+                theme_studio.DATA_PLANNER: SimpleNamespace(),
             },
             "frontend_panels": {theme_studio.PANEL_URL: object()},
         }

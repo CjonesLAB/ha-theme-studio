@@ -23,6 +23,10 @@ DOCUMENTATION_VERSION_FILES = (
 SOURCE_VERSION_FILES = (
     Path("custom_components/theme_studio/const.py"),
     Path("custom_components/theme_studio/frontend/theme-studio-panel.js"),
+    Path("custom_components/theme_studio/frontend/theme-studio-planner.js"),
+    Path("custom_components/theme_studio/frontend/theme-studio-planner-exception.js"),
+    Path("custom_components/theme_studio/frontend/theme-studio-planner-rooms.js"),
+    Path("custom_components/theme_studio/frontend/theme-studio-planner-covers.js"),
     Path("custom_components/theme_studio/frontend/theme-studio-effects.js"),
     Path("custom_components/theme_studio/frontend/theme-studio-clock-card.js"),
     Path("custom_components/theme_studio/frontend/theme-studio-locales.js"),

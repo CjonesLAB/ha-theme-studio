@@ -2,8 +2,8 @@
 
 DOMAIN = "theme_studio"
 NAME = "Theme Studio"
-VERSION = "0.11.2"
-FRONTEND_REVISION = "0.11.2"
+VERSION = "0.12.0"
+FRONTEND_REVISION = "0.12.0"
 
 GALLERY_BASE_URL = "https://ha-theme-studio.com"
 GALLERY_LIST_URL = f"{GALLERY_BASE_URL}/api/designs"
