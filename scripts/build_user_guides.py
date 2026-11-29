@@ -202,7 +202,7 @@ def parse_markdown(path: Path, styles_map: dict):
     index = 0
     while index < len(lines):
         line = lines[index].rstrip()
-        if not line:
+        if not line or (line.startswith("<!--") and line.endswith("-->")):
             index += 1
             continue
 

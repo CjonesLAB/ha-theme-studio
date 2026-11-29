@@ -4,9 +4,11 @@
 
 Theme Studio es una integración personalizada para Home Assistant que permite crear, previsualizar y aplicar directamente tus propios diseños de interfaz.
 
-![Vista general de Theme Studio 0.11.2](images/v011/theme-studio-overview-v0111.png)
+![Vista general de la interfaz de Theme Studio](images/v012/theme-studio-overview.png)
 
-> Versión actual: **0.11.2**
+> Versión actual: **0.12.0**
+>
+> **Novedad:** el planificador crea horarios semanales para persianas, habitaciones y grupos, sin YAML ni ayudantes.
 >
 > **Acceso:** Theme Studio está disponible solo para administradores de Home Assistant porque al aplicar un diseño se escribe el archivo de tema generado y se recargan los temas de Home Assistant.
 >

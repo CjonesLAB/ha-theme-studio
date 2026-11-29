@@ -1,18 +1,18 @@
 import {
   ThemeStudioLocalizer,
   themeStudioLanguage,
-} from "./theme-studio-locales.js?v=0.11.2";
+} from "./theme-studio-locales.js?v=0.12.0";
 import {
   CARD_TEXTURE_LIBRARY,
-} from "./theme-studio-textures.js?v=0.11.2";
+} from "./theme-studio-textures.js?v=0.12.0";
 import {
   CSS_LIBRARY_EXAMPLES,
-} from "./theme-studio-css-library.js?v=0.11.2";
+} from "./theme-studio-css-library.js?v=0.12.0";
 import {
   ThemeStudioDevicePreviewMixin,
-} from "./theme-studio-device-preview.js?v=0.11.2";
+} from "./theme-studio-device-preview.js?v=0.12.0";
 
-const BUNDLED_TEXTURE_VERSION = "0.11.2";
+const BUNDLED_TEXTURE_VERSION = "0.12.0";
 
 class ThemeStudioPanel extends HTMLElement {
   constructor() {
@@ -207,6 +207,9 @@ class ThemeStudioPanel extends HTMLElement {
       this._render();
       this._rendered = true;
       this._loadSettings();
+      import("./theme-studio-planner.js?v=0.12.0")
+        .then(({ mountPlannerTabs }) => mountPlannerTabs(this.shadowRoot, this._hass))
+        .catch((error) => console.error("Theme Studio planner could not be loaded", error));
     }
   }
 
@@ -4927,8 +4930,10 @@ class ThemeStudioPanel extends HTMLElement {
               Letztes Design wiederherstellen
             </button>
           </div>
+          <nav class="studio-tabs" hidden></nav>
         </header>
 
+        <div class="studio-design">
         <p
           id="status"
           class="status"
@@ -6370,6 +6375,7 @@ class ThemeStudioPanel extends HTMLElement {
           </nav>
           </aside>
         </section>
+        </div>
       </main>
       <div
         id="device-preview-overlay"

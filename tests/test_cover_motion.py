@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 import voluptuous as vol
 from homeassistant.components.cover import CoverEntityFeature
+from homeassistant.exceptions import Unauthorized
 
 from custom_components.theme_studio import cover_motion
 from custom_components.theme_studio.const import DOMAIN
@@ -18,6 +19,7 @@ from custom_components.theme_studio.cover_motion import (
     CoverMotionManager,
     websocket_cover_position_get,
     websocket_cover_position_set,
+    websocket_cover_setup_check,
     websocket_cover_subscribe_position,
 )
 
@@ -66,9 +68,7 @@ class FakeServices:
             raise RuntimeError("move failed")
         if service == "stop_cover" and self.stop_callback is not None:
             self.stop_callback()
-        if service == "stop_cover" and (
-            self.fail_stop or self.fail_stop_attempts > 0
-        ):
+        if service == "stop_cover" and (self.fail_stop or self.fail_stop_attempts > 0):
             if self.fail_stop_attempts > 0:
                 self.fail_stop_attempts -= 1
             raise RuntimeError("stop failed")
@@ -109,6 +109,7 @@ class FakeState:
     """Minimal Home Assistant cover state."""
 
     def __init__(self, supported_features: int) -> None:
+        self.state = "stopped"
         self.attributes = {"supported_features": supported_features}
 
 
@@ -159,6 +160,208 @@ class FakeStates:
         return self.entities.get(entity_id)
 
 
+async def test_passive_setup_requires_observation_and_survives_old_cards():
+    hass = FakeHass()
+    store = MemoryStore()
+    manager = CoverMotionManager(hass, store=store)
+    entity = "cover.terrace"
+    owner = object()
+    await manager.async_setup()
+    await manager.async_recover()
+    updates = []
+    manager.begin_cover_setup(entity, owner, updates.append)
+    try:
+        with pytest.raises(vol.Invalid):
+            await manager.async_save_cover_setup(entity, owner, 12, 13, 0)
+        previous = "stopped"
+        for next_state in ("opening", "stopped", "closing", "stopped"):
+            hass.bus.async_fire(
+                cover_motion.EVENT_STATE_CHANGED,
+                {
+                    "entity_id": entity,
+                    "old_state": FakeStateValue(previous),
+                    "new_state": FakeStateValue(next_state),
+                },
+            )
+            previous = next_state
+        assert [event["steps"] for event in updates] == [1, 2, 3, 4]
+        with pytest.raises(vol.Invalid):
+            await manager.async_save_cover_setup(entity, object(), 12, 13, 0)
+        await manager.async_save_cover_setup(entity, owner, 12, 13, 0)
+        assert store.data["central_setup"] == [entity]
+        assert store.data["positions"][entity] == 0
+        assert hass.services.calls == []
+        await manager.async_configure_external_monitoring(
+            entity, enabled=False, opening_time=None, closing_time=None
+        )
+        assert manager.cover_setup_details(entity) == {
+            "opening": 12,
+            "closing": 13,
+            "central": True,
+        }
+        restarted = CoverMotionManager(FakeHass(), store=store)
+        await restarted.async_setup()
+        assert restarted.cover_setup_details(entity) == manager.cover_setup_details(
+            entity
+        )
+        assert restarted.planner_reference(entity) == (0, True)
+    finally:
+        manager.end_cover_setup(entity, owner)
+
+
+def test_passive_setup_rejects_non_admin_subscriptions():
+    connection = SimpleNamespace(user=SimpleNamespace(is_admin=False))
+    with pytest.raises(Unauthorized):
+        websocket_cover_setup_check(
+            FakeHass(), connection, {"id": 1, "entity_id": "cover.terrace"}
+        )
+
+
+async def test_unreferenced_central_cover_wall_run_does_not_invent_a_position():
+    hass = FakeHass()
+    entity = "cover.terrace"
+    store = MemoryStore(
+        {
+            "central_setup": [entity],
+            "travel_times": {entity: {"opening": 12, "closing": 13}},
+        }
+    )
+    manager = CoverMotionManager(hass, store=store)
+    await manager.async_setup()
+    ride = await manager.async_observe_external(
+        entity, "opening", 1, fallback_position=50
+    )
+    assert ride["duration"] == 12
+    assert (
+        await manager.async_observe_external_stop(entity, fallback_position=50) is None
+    )
+    assert manager.planner_reference(entity) == (None, False)
+    assert await manager.async_start_planned(entity, 50) is False
+    assert hass.services.calls == []
+
+
+async def test_planned_move_stops_and_preserves_partial_target() -> None:
+    hass = FakeHass()
+    store = MemoryStore(
+        {
+            "positions": {"cover.terrace": 20},
+            "travel_times": {"cover.terrace": {"opening": 10, "closing": 12}},
+        }
+    )
+    sleep = AsyncMock()
+    manager = CoverMotionManager(hass, store=store, sleep=sleep)
+    await manager.async_setup()
+    assert await manager.async_start_planned("cover.terrace", 50)
+    await asyncio.gather(*hass.background_tasks)
+    sleep.assert_awaited_once_with(3.0)
+    assert [call[1] for call in hass.services.calls] == ["open_cover", "stop_cover"]
+    assert store.data["positions"]["cover.terrace"] == 50
+
+    # A dashboard receives the same physical "stopped" state after the timer,
+    # but its interpolated position may be ahead of the stored target.
+    assert (
+        await manager.async_observe_external_stop(
+            "cover.terrace",
+            fallback_position=59,
+        )
+        == 50
+    )
+    assert store.data["positions"]["cover.terrace"] == 50
+
+
+async def test_early_stop_of_planned_move_keeps_intermediate_position() -> None:
+    hass = FakeHass()
+    store = MemoryStore(
+        {
+            "positions": {"cover.terrace": 20},
+            "travel_times": {"cover.terrace": {"opening": 10, "closing": 12}},
+        }
+    )
+    now = [100.0]
+    manager = CoverMotionManager(
+        hass,
+        store=store,
+        clock=lambda: now[0],
+        sleep=lambda _: asyncio.Event().wait(),
+    )
+    await manager.async_setup()
+    assert await manager.async_start_planned("cover.terrace", 50)
+    now[0] += 1
+    assert (
+        await manager.async_observe_external_stop(
+            "cover.terrace",
+            fallback_position=59,
+        )
+        == 30
+    )
+    assert (
+        await manager.async_observe_external_stop(
+            "cover.terrace",
+            fallback_position=59,
+        )
+        == 30
+    )
+    assert store.data["positions"]["cover.terrace"] == 30
+    assert [call[1] for call in hass.services.calls] == ["open_cover"]
+
+
+async def test_planned_move_never_guesses_unknown_start_position() -> None:
+    hass = FakeHass()
+    store = MemoryStore(
+        {
+            "travel_times": {"cover.terrace": {"opening": 10, "closing": 12}},
+        }
+    )
+    manager = CoverMotionManager(hass, store=store)
+    await manager.async_setup()
+    assert not await manager.async_start_planned("cover.terrace", 55)
+    assert hass.services.calls == []
+
+
+async def test_observed_stop_cannot_cancel_pending_planner_stop() -> None:
+    hass = FakeHass()
+    entity = "cover.terrace"
+    move_pending = asyncio.Event()
+    timer_due, stop_sent = asyncio.Event(), asyncio.Event()
+
+    class StopGate(asyncio.Event):
+        async def wait(self) -> bool:
+            stop_sent.set()
+            return await super().wait()
+
+    stop_pending = StopGate()
+    hass.services.blocked_services[("open_cover", entity)] = move_pending
+    hass.services.blocked_services[("stop_cover", entity)] = stop_pending
+    store = MemoryStore(
+        {
+            "positions": {entity: 20},
+            "travel_times": {entity: {"opening": 10, "closing": 12}},
+        }
+    )
+    manager = CoverMotionManager(
+        hass,
+        store=store,
+        sleep=lambda _: timer_due.wait(),
+        move_call_timeout=0,
+    )
+    await manager.async_setup()
+    assert await manager.async_start_planned(entity, 50)
+
+    # The Stop call is waiting on the integration while the move call is pending.
+    timer_due.set()
+    try:
+        await asyncio.wait_for(stop_sent.wait(), timeout=1)
+        assert (
+            await manager.async_observe_external_stop(entity, fallback_position=59)
+            is None
+        )
+    finally:
+        stop_pending.set()
+        move_pending.set()
+        await asyncio.gather(*hass.background_tasks, return_exceptions=True)
+    assert store.data["positions"][entity] == 50
+
+
 async def test_timed_move_stops_once_after_duration() -> None:
     """A direct move command gets exactly one server-side stop."""
 
@@ -207,7 +410,7 @@ async def test_timed_move_stops_once_after_duration() -> None:
                 "position": 100.0,
                 "motion_stopped": True,
             },
-        )
+        ),
     ]
 
 
@@ -265,7 +468,7 @@ async def test_manual_stop_cancels_pending_timer_without_second_stop() -> None:
                 "position": 75.0,
                 "motion_stopped": True,
             },
-        )
+        ),
     ]
 
 
@@ -473,7 +676,9 @@ async def test_setup_stops_motion_remembered_before_restart() -> None:
     assert store.data == {"active": {}, "positions": {}}
 
 
-async def test_restart_recovery_retries_when_missing_entity_appears(monkeypatch) -> None:
+async def test_restart_recovery_retries_when_missing_entity_appears(
+    monkeypatch,
+) -> None:
     """A cover missing during startup is stopped as soon as it appears."""
 
     hass = FakeHass()
@@ -511,7 +716,9 @@ async def test_restart_recovery_retries_when_missing_entity_appears(monkeypatch)
     assert store.data["positions"] == {"cover.terrace": 70.0}
 
     hass.states.entities["cover.terrace"] = FakeState(
-        int(CoverEntityFeature.OPEN | CoverEntityFeature.CLOSE | CoverEntityFeature.STOP)
+        int(
+            CoverEntityFeature.OPEN | CoverEntityFeature.CLOSE | CoverEntityFeature.STOP
+        )
     )
     retry["listener"](SimpleNamespace())
     for _ in range(5):
@@ -661,6 +868,8 @@ async def test_learning_ride_has_server_side_safety_stop() -> None:
             "motion_stopped": True,
         },
     )
+
+
 async def test_learning_finish_handles_expired_timer_without_key_error() -> None:
     """A timer race reports an expired ride instead of indexing stale state."""
 
@@ -886,7 +1095,7 @@ async def test_position_subscription_works_for_non_admin_with_read_access() -> N
                 "initial": True,
             },
         ),
-        (41, {"entity_id": "cover.terrace", "position": 44.0})
+        (41, {"entity_id": "cover.terrace", "position": 44.0}),
     ]
     assert connection.errors == []
     assert hass.services.calls == []
@@ -1387,7 +1596,9 @@ async def test_blocked_cover_does_not_block_a_different_cover() -> None:
 
     hass = FakeHass()
     hass.states.entities["cover.patio"] = FakeState(
-        int(CoverEntityFeature.OPEN | CoverEntityFeature.CLOSE | CoverEntityFeature.STOP)
+        int(
+            CoverEntityFeature.OPEN | CoverEntityFeature.CLOSE | CoverEntityFeature.STOP
+        )
     )
     gate = asyncio.Event()
     hass.services.blocked_services[("open_cover", "cover.terrace")] = gate
