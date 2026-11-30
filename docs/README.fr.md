@@ -8,7 +8,7 @@ Theme Studio est une intégration personnalisée pour Home Assistant permettant 
 
 > Version actuelle : **0.12.0**
 >
-> **Nouveau :** le planificateur crée des horaires hebdomadaires pour les volets, pièces et groupes, sans YAML ni assistants.
+> **Nouveau dans la version 0.12.0 :** le [planificateur de volets](#0120--planificateur-de-volets) fonctionne sans carte sur le tableau de bord.
 >
 > **Accès :** Theme Studio est réservé aux administrateurs Home Assistant, car l’application d’un design écrit le fichier de thème généré et recharge les thèmes Home Assistant.
 >
@@ -28,6 +28,16 @@ Historique des versions : [Notes de version](https://github.com/CjonesLAB/ha-the
 | Español | [Abrir la guía](guides/GUIA_USUARIO.es.md) | [Descargar](downloads/theme-studio-guia-usuario-es.pdf) |
 
 ## Fonctionnalités
+
+### 0.12.0 : Planificateur de volets
+
+Dans **Theme Studio → Planificateur de volets**, programmez un volet, une pièce de Home Assistant ou un groupe personnalisé. Choisissez une date unique ou une répétition hebdomadaire, à heure fixe ou en fonction du lever ou du coucher du soleil. Home Assistant exécute les règles actives même si le tableau de bord est fermé. Aucun fichier YAML, assistant Home Assistant ni carte n’est nécessaire.
+
+Le planning de la semaine indique quels volets vont bouger et à quelle heure. Vous pouvez ignorer la prochaine fermeture d’un volet sans modifier sa règle. Dans l’onglet **Volets**, vous pouvez calibrer les volets à commande temporisée compatibles à l’aide de leur commande murale. L’assistant de calibrage n’envoie aucune commande de mouvement.
+
+![Planning hebdomadaire des volets avec ouverture au lever du soleil et fermeture au coucher du soleil, interface allemande](images/v012/planner-week.png)
+
+[Guide du planificateur](guides/GUIDE_UTILISATEUR.fr.md#14-programmer-les-volets-et-les-stores) · [Calibrer un volet sans carte](guides/GUIDE_UTILISATEUR.fr.md#calibrer-un-volet-sans-carte-sur-le-tableau-de-bord)
 
 ### 0.11.1 : mouvements fiables des volets et course d’apprentissage protégée
 

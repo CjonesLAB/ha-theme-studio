@@ -18,7 +18,7 @@ Theme Studio is a visual design workspace for Home Assistant. Create complete in
 
 Version history: [Release notes](https://github.com/CjonesLAB/ha-theme-studio/releases).
 
-[Cover planner in 0.12.0](docs/releases/v0.12.0.md): configure weekly schedules directly in Theme Studio, without YAML or helpers.
+[New in 0.12.0: Cover planner](#0120-cover-planner) — schedule blinds and shutters without a dashboard card.
 
 ## User guides
 
@@ -30,6 +30,16 @@ Version history: [Release notes](https://github.com/CjonesLAB/ha-theme-studio/re
 | Español | [Abrir la guía](docs/guides/GUIA_USUARIO.es.md) | [Descargar](docs/downloads/theme-studio-guia-usuario-es.pdf) |
 
 ## Features
+
+### 0.12.0: Cover planner
+
+Open **Theme Studio → Cover planner** to schedule an individual cover, a Home Assistant area, or a custom group. Choose a one-time date or a weekly repeat, at a fixed time or relative to sunrise or sunset. Enable the rule and Home Assistant runs it even when the dashboard is closed. No YAML, helpers, or dashboard card are required.
+
+The weekly view shows what will move and when. Use **Skip next closing movement** to skip the next scheduled closing movement for one cover without changing its rule. Under **Covers**, you can calibrate compatible time-based covers using the wall control; the assistant itself sends no movement commands.
+
+![Cover planner showing sunrise and sunset movements in the weekly view](docs/images/v012/planner-week.png)
+
+[Planner guide](docs/guides/USER_GUIDE.en.md#14-schedule-blinds-and-shutters) · [Calibrate a cover without a card](docs/guides/USER_GUIDE.en.md#calibrate-a-cover-without-a-dashboard-card)
 
 ### 0.11.1: reliable cover motion and protected learning rides
 
