@@ -8,7 +8,7 @@ Theme Studio es una integración personalizada para Home Assistant que permite c
 
 > Versión actual: **0.12.0**
 >
-> **Novedad:** el planificador crea horarios semanales para persianas, habitaciones y grupos, sin YAML ni ayudantes.
+> **Nuevo en la versión 0.12.0:** el [planificador de persianas](#0120-planificador-de-persianas) funciona sin añadir una tarjeta al panel.
 >
 > **Acceso:** Theme Studio está disponible solo para administradores de Home Assistant porque al aplicar un diseño se escribe el archivo de tema generado y se recargan los temas de Home Assistant.
 >
@@ -28,6 +28,16 @@ Historial de versiones: [Notas de las versiones](https://github.com/CjonesLAB/ha
 | Français | [Ouvrir le guide](guides/GUIDE_UTILISATEUR.fr.md) | [Télécharger](downloads/theme-studio-guide-utilisateur-fr.pdf) |
 
 ## Funciones
+
+### 0.12.0: Planificador de persianas
+
+En **Theme Studio → Planificador de persianas** puedes programar una persiana, una habitación de Home Assistant o un grupo personalizado. Elige una fecha concreta o una repetición semanal, a una hora fija o en función de la salida o la puesta del sol. Home Assistant ejecuta las reglas activas aunque cierres el panel. No necesitas YAML, ayudantes ni una tarjeta.
+
+La vista semanal muestra qué persianas se moverán y cuándo. Puedes omitir el siguiente cierre programado de una persiana sin cambiar su regla. En **Persianas** puedes calibrar las persianas compatibles que funcionan por tiempo mediante el pulsador de pared. El asistente de calibración no envía órdenes de movimiento.
+
+![Vista semanal de las persianas con aperturas al amanecer y cierres al atardecer, interfaz en alemán](images/v012/planner-week.png)
+
+[Guía del planificador](guides/GUIA_USUARIO.es.md#14-programar-las-persianas) · [Calibrar una persiana sin tarjeta](guides/GUIA_USUARIO.es.md#calibrar-una-persiana-sin-añadir-una-tarjeta)
 
 ### 0.11.1: movimientos fiables de persianas y recorrido de aprendizaje protegido
 

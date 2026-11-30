@@ -8,7 +8,7 @@ Theme Studio ist eine benutzerdefinierte Home-Assistant-Integration zum Erstelle
 
 > Aktuelle Version: **0.12.0**
 >
-> **Neu:** Der Jalousie-Planer erstellt Wochenpläne für Jalousien, Räume und Gruppen. Er benötigt weder YAML noch Helfer.
+> **Neu in 0.12.0:** Mit dem [Jalousie-Planer](#0120-jalousie-planer) kannst du Jalousien und Rollläden auch ohne Dashboard-Karte planen.
 >
 > **Zugriff:** Theme Studio steht nur Home-Assistant-Administratoren zur Verfügung, da beim Anwenden eines Designs die erzeugte Theme-Datei geschrieben und die Home-Assistant-Themes neu geladen werden.
 >
@@ -28,6 +28,16 @@ Versionsverlauf: [Release-Hinweise](https://github.com/CjonesLAB/ha-theme-studio
 | Español | [Abrir la guía](guides/GUIA_USUARIO.es.md) | [Descargar](downloads/theme-studio-guia-usuario-es.pdf) |
 
 ## Funktionen
+
+### 0.12.0: Jalousie-Planer
+
+Unter **Theme Studio → Jalousie-Planer** planst du Fahrten für eine einzelne Jalousie, einen Home-Assistant-Raum oder eine eigene Gruppe. Wähle ein einmaliges Datum oder eine wöchentliche Wiederholung, zur festen Uhrzeit oder relativ zu Sonnenauf- oder Sonnenuntergang. Home Assistant führt aktive Regeln auch bei geschlossenem Dashboard aus. YAML, Helfer oder eine Dashboard-Karte brauchst du nicht.
+
+Im Wochenplan siehst du, welche Jalousie wann fährt. Mit **Nächste Schließfahrt auslassen** kannst du die nächste geplante Schließfahrt einer einzelnen Jalousie überspringen, ohne die Regel zu ändern. Unter **Jalousien** kannst du geeignete zeitgesteuerte Antriebe per Wandtaster einlernen; der Assistent selbst sendet keine Fahrbefehle.
+
+![Jalousie-Planer mit Öffnungs- und Schließfahrten bei Sonnenauf- und Sonnenuntergang](images/v012/planner-week.png)
+
+[Anleitung zum Planer](guides/BENUTZERHANDBUCH.de.md#14-jalousien-und-rollläden-planen) · [Jalousie ohne Karte einlernen](guides/BENUTZERHANDBUCH.de.md#jalousie-ohne-dashboard-karte-einlernen)
 
 ### 0.11.1: zuverlässige Jalousiefahrten und abgesicherte Lernfahrt
 
