@@ -4,11 +4,13 @@
 
 Theme Studio ist eine benutzerdefinierte Home-Assistant-Integration zum Erstellen, Vorschauen und direkten Anwenden eigener Oberflächendesigns.
 
-![Designübersicht von Theme Studio](images/v012/theme-studio-overview.png)
+![Designübersicht von Theme Studio 0.12.1](images/v012/theme-studio-overview-v0121.png)
 
-> Aktuelle Version: **0.12.0**
+[Was ist neu in 0.12.1?](releases/v0.12.1.de.md)
+
+> Aktuelle Version: **0.12.1**
 >
-> **Neu in 0.12.0:** Mit dem [Jalousie-Planer](#0120-jalousie-planer) kannst du Jalousien und Rollläden auch ohne Dashboard-Karte planen.
+> **Seit 0.12.0:** Mit dem [Jalousie-Planer](#0120-jalousie-planer) kannst du Jalousien und Rollläden auch ohne Dashboard-Karte planen.
 >
 > **Zugriff:** Theme Studio steht nur Home-Assistant-Administratoren zur Verfügung, da beim Anwenden eines Designs die erzeugte Theme-Datei geschrieben und die Home-Assistant-Themes neu geladen werden.
 >
@@ -186,6 +188,8 @@ Theme Studio registriert sein Dashboard-Effektmodul automatisch. Ein Eintrag unt
 6. Entitätslisten nach Name, Entitäts-ID oder Geräteklasse filtern und mehrere Entitäten auswählen.
 7. Optional das komplette Design unter **Eigene Designprofile** speichern.
 8. Mit **Design anwenden** die Einstellungen speichern und das Theme aktivieren.
+
+**Individuelle Karten** behalten ihr Design beim Wechsel des globalen Profils und beim Zurückkehren zum Home-Assistant-Standard. Im Karteneditor unter **Design** kannst du eine Karte separat gestalten, das Design speichern oder es wieder zurücksetzen. Das funktioniert auch ohne aktives Theme-Studio-Theme.
 
 Mit **Home-Assistant-Standard wiederherstellen** wird Theme Studio deaktiviert und die Darstellung des aktuellen Administrators auf das Home-Assistant-Standarddesign im Modus **Auto** zurückgesetzt. Danach sind die nativen Optionen **Auto / Hell / Dunkel** wieder verfügbar. Profile und Hintergrundbilder bleiben erhalten. Ältere Installationen, bei denen nach einer Wiederherstellung noch Theme Studio ausgewählt ist, werden beim Öffnen des Panels automatisch repariert.
 

@@ -1,18 +1,21 @@
 import {
   ThemeStudioLocalizer,
+  backgroundMigrationNotice,
+  backgroundPrivacyNotice,
   themeStudioLanguage,
-} from "./theme-studio-locales.js?v=0.12.0";
+} from "./theme-studio-locales.js?v=0.12.1-private.1";
 import {
   CARD_TEXTURE_LIBRARY,
-} from "./theme-studio-textures.js?v=0.12.0";
+} from "./theme-studio-textures.js?v=0.12.1";
 import {
   CSS_LIBRARY_EXAMPLES,
-} from "./theme-studio-css-library.js?v=0.12.0";
+} from "./theme-studio-css-library.js?v=0.12.1";
 import {
   ThemeStudioDevicePreviewMixin,
-} from "./theme-studio-device-preview.js?v=0.12.0";
+} from "./theme-studio-device-preview.js?v=0.12.1-private.1";
+import { backgroundCssImage, loadPrivateBackgrounds } from "./theme-studio-private-backgrounds.js?v=0.12.1";
 
-const BUNDLED_TEXTURE_VERSION = "0.12.0";
+const BUNDLED_TEXTURE_VERSION = "0.12.1";
 
 class ThemeStudioPanel extends HTMLElement {
   constructor() {
@@ -207,7 +210,7 @@ class ThemeStudioPanel extends HTMLElement {
       this._render();
       this._rendered = true;
       this._loadSettings();
-      import("./theme-studio-planner.js?v=0.12.0")
+      import("./theme-studio-planner.js?v=0.12.1")
         .then(({ mountPlannerTabs }) => mountPlannerTabs(this.shadowRoot, this._hass))
         .catch((error) => console.error("Theme Studio planner could not be loaded", error));
     }
@@ -3873,6 +3876,18 @@ class ThemeStudioPanel extends HTMLElement {
         }
 
         .preview.tech-frame .preview-card {
+          --preview-tech-shape: polygon(
+            0 var(--preview-tech-cut),
+            var(--preview-tech-cut) 0,
+            calc(100% - 48px) 0,
+            calc(100% - 36px) 10px,
+            100% 10px,
+            100% calc(100% - var(--preview-tech-cut)),
+            calc(100% - var(--preview-tech-cut)) 100%,
+            26px 100%,
+            12px calc(100% - 10px),
+            0 calc(100% - 10px)
+          );
           position: relative;
           isolation: isolate;
           background: transparent !important;
@@ -3891,28 +3906,7 @@ class ThemeStudioPanel extends HTMLElement {
           z-index: 0;
           content: "";
           background-color: var(--preview-card);
-          background-image:
-            linear-gradient(
-              rgba(0, 0, 0, var(--preview-card-texture-darkening, 0)),
-              rgba(0, 0, 0, var(--preview-card-texture-darkening, 0))
-            ),
-            var(--preview-card-image, none);
-          background-position: center;
-          background-size: cover;
-          background-repeat: no-repeat;
-          opacity: var(--preview-card-texture-opacity, 1);
-          clip-path: polygon(
-            0 var(--preview-tech-cut),
-            var(--preview-tech-cut) 0,
-            calc(100% - 48px) 0,
-            calc(100% - 36px) 10px,
-            100% 10px,
-            100% calc(100% - var(--preview-tech-cut)),
-            calc(100% - var(--preview-tech-cut)) 100%,
-            26px 100%,
-            12px calc(100% - 10px),
-            0 calc(100% - 10px)
-          );
+          clip-path: var(--preview-tech-shape);
           filter:
             drop-shadow(
               0 var(--preview-tech-shadow-y)
@@ -3927,7 +3921,7 @@ class ThemeStudioPanel extends HTMLElement {
         }
 
         .preview.tech-frame :is(.preview-card)::after {
-          content: none;
+          clip-path: var(--preview-tech-shape);
         }
 
         .preview.tech-frame .preview-card.preview-context-selected::before {
@@ -10146,7 +10140,7 @@ class ThemeStudioPanel extends HTMLElement {
           >
             <span
               class="background-library-preview"
-              style="background-image:url('${background.url}')"
+              style="background-image:${this._escapeHtml(this._cssBackgroundImage(background.url))}"
             ></span>
             <span class="background-library-name">
               ${this._escapeHtml(background.name)}
@@ -10189,6 +10183,12 @@ class ThemeStudioPanel extends HTMLElement {
         : [];
       this.backgroundLimit = Number(result.maximum) || 24;
       this._renderBackgroundLibrary();
+      if (result.migration_pending > 0) {
+        this._setStatus(
+          backgroundMigrationNotice(this._hass?.language),
+          "error"
+        );
+      }
     } catch (error) {
       this._setStatus(
         `Bildbibliothek konnte nicht geladen werden: ${this._errorMessage(error)}`,
@@ -10327,6 +10327,11 @@ class ThemeStudioPanel extends HTMLElement {
       return;
     }
 
+    if (!window.confirm(backgroundPrivacyNotice(this._hass?.language))) {
+      input.value = "";
+      return;
+    }
+
     const label =
       this.shadowRoot.getElementById("upload-label");
     const nameInput = this.shadowRoot.getElementById(
@@ -10459,6 +10464,7 @@ class ThemeStudioPanel extends HTMLElement {
         await this._hass.callWS({
           type: "theme_studio/save_settings",
           settings: submittedSettings,
+          preserve_card_designs: true,
           previous_theme_studio_active: this.themeStudioActive,
           ...(this._currentProfile()
             ? { active_profile_id: this.activeProfileId }
@@ -11812,7 +11818,7 @@ class ThemeStudioPanel extends HTMLElement {
     const status = this.shadowRoot.getElementById("card-texture-status");
     const selected = Boolean(this.profile.cardBackgroundImage);
     option.style.backgroundImage = selected
-      ? `linear-gradient(rgba(0,0,0,.2),rgba(0,0,0,.2)),url("${this.profile.cardBackgroundImage}")`
+      ? `linear-gradient(rgba(0,0,0,.2),rgba(0,0,0,.2)),${this._cssBackgroundImage(this.profile.cardBackgroundImage)}`
       : "";
     option.classList.toggle("active", selected);
     option.setAttribute("aria-pressed", String(selected));
@@ -11833,7 +11839,7 @@ class ThemeStudioPanel extends HTMLElement {
             rgba(0, 0, 0, 0.25),
             rgba(0, 0, 0, 0.25)
           ),
-          url("${this.profile.backgroundImage}")`
+          ${this._cssBackgroundImage(this.profile.backgroundImage)}`
         : "";
   }
 
@@ -11845,7 +11851,7 @@ class ThemeStudioPanel extends HTMLElement {
             rgba(0, 0, 0, 0.2),
             rgba(0, 0, 0, 0.2)
           ),
-          url("${this.profile.backgroundImage}")`
+          ${this._cssBackgroundImage(this.profile.backgroundImage)}`
         : "";
   }
 
@@ -11897,12 +11903,21 @@ class ThemeStudioPanel extends HTMLElement {
     );
   }
 
+  _cssBackgroundImage(reference) {
+    return backgroundCssImage(reference, this._hass, this.ownerDocument);
+  }
+
+  _loadPreviewPrivateBackgrounds(document, values) {
+    loadPrivateBackgrounds(this._hass, document,
+      (values["theme-studio-private-backgrounds"] || "").split(","));
+  }
+
   _backgroundImage() {
     if (
       ["image", "texture"].includes(this.profile.background)
       && this.profile.backgroundImage
     ) {
-      return `url("${this.profile.backgroundImage}")`;
+      return this._cssBackgroundImage(this.profile.backgroundImage);
     }
 
     if (this.profile.background === "waves") {
@@ -12158,7 +12173,7 @@ class ThemeStudioPanel extends HTMLElement {
     preview.style.setProperty(
       "--preview-card-image",
       previewProfile.cardBackgroundImage
-        ? `url("${previewProfile.cardBackgroundImage}")`
+        ? this._cssBackgroundImage(previewProfile.cardBackgroundImage)
         : "none"
     );
     preview.style.setProperty(
@@ -12167,7 +12182,9 @@ class ThemeStudioPanel extends HTMLElement {
     );
     preview.style.setProperty(
       "--preview-card-texture-darkening",
-      String(previewProfile.cardTextureDarkening / 100)
+      previewProfile.cardBackgroundImage
+        ? String(previewProfile.cardTextureDarkening / 100)
+        : "0"
     );
 
     preview.style.setProperty(

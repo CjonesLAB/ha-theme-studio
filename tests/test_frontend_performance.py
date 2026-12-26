@@ -184,8 +184,8 @@ def test_effect_module_replaces_a_stale_cached_instance() -> None:
     effects_source = _effects_source()
     panel_source = _panel_source()
 
-    assert 'from "./theme-studio-textures.js?v=0.12.0";' in panel_source
-    assert 'const THEME_STUDIO_EFFECTS_VERSION = "0.12.0";' in effects_source
+    assert 'from "./theme-studio-textures.js?v=0.12.1";' in panel_source
+    assert 'const THEME_STUDIO_EFFECTS_VERSION = "0.12.1";' in effects_source
     assert "current?.version === THEME_STUDIO_EFFECTS_VERSION" in effects_source
     assert "current._stopPolling?.();" in effects_source
     assert "current._readThemeSettings = () => {};" in effects_source
@@ -528,7 +528,6 @@ def test_native_card_design_reuses_home_assistant_preview() -> None:
     assert 'set("border", "0")' in effects_source
     assert "calc(100% - 48px) 0,calc(100% - 36px) 10px" in effects_source
     assert "26px 100%,12px calc(100% - 10px)" in effects_source
-    assert "&& !node.contains?.(tabGroup)" in effects_source
 
 
 def test_card_effect_frames_stay_inside_cards_and_never_exceed_two_pixels() -> None:

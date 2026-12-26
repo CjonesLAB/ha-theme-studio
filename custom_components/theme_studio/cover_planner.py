@@ -199,12 +199,19 @@ class CoverPlanner:
             self._cancel()
             self._cancel = None
 
-    def covers(self) -> dict[str, dict]:
+    def covers(self, entity: str | None = None) -> dict[str, dict]:
         """Return schedulable covers with entity-level area overrides."""
         entities = er.async_get(self.hass)
         devices = dr.async_get(self.hass)
         result = {}
-        for state in self.hass.states.async_all("cover"):
+        states = (
+            self.hass.states.async_all("cover")
+            if entity is None
+            else (self.hass.states.get(entity),)
+        )
+        for state in states:
+            if state is None:
+                continue
             if state.attributes.get("device_class") not in PLANNER_COVER_CLASSES:
                 continue
             item = entities.async_get(state.entity_id)
@@ -422,7 +429,9 @@ class CoverPlanner:
 
     def entity_summary(self, entity: str) -> dict:
         """Expose the next executable trip and any skipped slot for one cover."""
-        covers = self.covers()
+        # All rules still compete for this cover, but unrelated covers do not
+        # need registry lookups or occurrence generation for a card summary.
+        covers = self.covers(entity)
         preview = [
             {key: entry[key] for key in ("at", "position")}
             for entry in self.preview(covers, entity)

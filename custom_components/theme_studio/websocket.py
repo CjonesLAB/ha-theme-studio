@@ -32,6 +32,13 @@ from .gallery import (
     async_download_gallery_profile,
     async_get_gallery_designs,
 )
+from .private_backgrounds import (
+    PRIVATE_DIRECTORY,
+    managed_file,
+    move_managed_backgrounds,
+    safe_directory,
+    upload_filenames,
+)
 from .single_design import select_design, split_profiles
 from .theme_builder import (
     build_background,
@@ -102,9 +109,22 @@ def validate_expert_css(value: Any) -> str:
             f"Experten-CSS darf höchstens {MAX_EXPERT_CSS_LENGTH} Zeichen enthalten."
         )
 
-    lowered = css.lower()
+    # Inspect CSS syntax rather than looking for URL schemes inside strings.
+    # Expert CSS has no resource loading; image pickers handle that separately.
+    syntax = re.sub(
+        r'''/\*.*?(?:\*/|\Z)|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*' ''',
+        " ",
+        css,
+        flags=re.S | re.X,
+    ).lower()
+    if "\\" in syntax:
+        raise vol.Invalid("CSS-Escapes außerhalb von Textwerten sind nicht erlaubt.")
     forbidden_patterns = (
-        (r"@import\b", "@import ist im Experten-CSS nicht erlaubt."),
+        (r"@\s*(?:import|font-face)\b", "Externe CSS-Regeln sind nicht erlaubt."),
+        (
+            r"(?<![\w-])(?:url|src|image|(?:-webkit-)?image-set)\s*\(",
+            "Bild- und andere Ressourcenfunktionen sind im Experten-CSS nicht erlaubt.",
+        ),
         (r"javascript\s*:", "javascript:-Adressen sind nicht erlaubt."),
         (r"expression\s*\(", "CSS-Ausdrücke sind nicht erlaubt."),
         (r"(?:^|[;{])\s*behavior\s*:", "CSS-Verhalten ist nicht erlaubt."),
@@ -112,19 +132,8 @@ def validate_expert_css(value: Any) -> str:
     )
 
     for pattern, message in forbidden_patterns:
-        if re.search(pattern, lowered):
+        if re.search(pattern, syntax):
             raise vol.Invalid(message)
-
-    for match in re.finditer(
-        r"url\s*\(\s*(['\"]?)(.*?)\1\s*\)",
-        css,
-        re.I | re.S,
-    ):
-        target = match.group(2).strip().lower()
-        if target.startswith(("http:", "https:", "//", "data:", "javascript:")):
-            raise vol.Invalid(
-                "Externe oder eingebettete URLs sind im Experten-CSS nicht erlaubt."
-            )
 
     return css
 
@@ -496,7 +505,7 @@ def normalize_user_state(
     settings_source = state.get("settings", fallback_settings or {})
 
     try:
-        settings = normalize_settings(settings_source)
+        settings = normalize_stored_settings(settings_source)
     except (vol.Invalid, TypeError, ValueError):
         settings = default_settings()
 
@@ -651,7 +660,7 @@ def normalize_recovery_state(
         return None
 
     try:
-        settings = normalize_settings(recovery.get("settings", {}))
+        settings = normalize_stored_settings(recovery.get("settings", {}))
     except (vol.Invalid, TypeError, ValueError):
         return None
 
@@ -915,6 +924,17 @@ def normalize_settings(
     )
 
 
+def normalize_stored_settings(settings: Any) -> dict[str, Any]:
+    """Drop unsupported legacy custom CSS without resetting the rest of the design."""
+    effects = settings.get("effects") if isinstance(settings, dict) else None
+    if isinstance(effects, dict) and "expertCss" in effects:
+        try:
+            validate_expert_css(effects["expertCss"])
+        except vol.Invalid:
+            settings = {**settings, "effects": {**effects, "expertCss": ""}}
+    return normalize_settings(settings)
+
+
 def default_settings() -> dict[str, Any]:
     """Return a complete independent default configuration."""
 
@@ -1032,7 +1052,7 @@ def normalize_saved_profiles(
             name = normalize_profile_name(
                 raw_profile.get("name")
             )
-            settings = normalize_settings(
+            settings = normalize_stored_settings(
                 raw_profile.get("settings", {})
             )
         except (vol.Invalid, TypeError, ValueError):
@@ -1202,14 +1222,17 @@ def default_background_name(filename: str) -> str:
 def sync_background_library(
     directory: Path,
     stored_backgrounds: list[dict[str, Any]],
+    pending: dict[str, Path] | None = None,
 ) -> tuple[list[dict[str, Any]], bool]:
     """Discover valid files and remove missing library records."""
 
+    if not safe_directory(directory):
+        raise OSError("Unsafe Theme Studio background directory")
     directory.mkdir(parents=True, exist_ok=True)
-    files: dict[str, Path] = {}
+    files = dict(pending or {})
 
     for path in directory.iterdir():
-        if not path.is_file():
+        if path.is_symlink() or not path.is_file():
             continue
 
         try:
@@ -1217,7 +1240,7 @@ def sync_background_library(
         except vol.Invalid:
             continue
 
-        files[filename] = path
+        files.setdefault(filename, path)
 
     backgrounds = [
         background
@@ -1258,13 +1281,15 @@ def sync_background_library(
 def background_results(
     directory: Path,
     backgrounds: list[dict[str, Any]],
+    pending: dict[str, Path] | None = None,
 ) -> list[dict[str, Any]]:
-    """Add public URLs and file sizes to background metadata."""
+    """Add stable library references and file sizes to background metadata."""
 
     results: list[dict[str, Any]] = []
 
     for background in backgrounds:
-        path = directory / background["filename"]
+        filename = background["filename"]
+        path = (pending or {}).get(filename, directory / filename)
 
         try:
             stat = path.stat()
@@ -1285,6 +1310,35 @@ def background_results(
     return results
 
 
+async def async_migrate_backgrounds(hass: HomeAssistant) -> list[str]:
+    """Migrate only images owned by the persisted background library."""
+    async with get_storage_lock(hass):
+        store = get_background_store(hass)
+        backgrounds = normalize_saved_backgrounds(await store.async_load())
+        failures = await hass.async_add_executor_job(
+            move_managed_backgrounds,
+            Path(hass.config.path("www", BACKGROUND_DIRECTORY)),
+            Path(hass.config.path(*PRIVATE_DIRECTORY)),
+            upload_filenames(backgrounds),
+        )
+        hass.data[DOMAIN]["background_migration_failures"] = failures
+        return failures
+
+
+def background_migration_pending(
+    hass: HomeAssistant, stored_backgrounds: list[dict[str, Any]],
+) -> dict[str, Path]:
+    legacy = Path(hass.config.path("www", BACKGROUND_DIRECTORY))
+    private = Path(hass.config.path(*PRIVATE_DIRECTORY))
+    failed = hass.data.get(DOMAIN, {}).get("background_migration_failures", [])
+    return {
+        item["filename"]: path
+        for item in stored_backgrounds
+        if (path := managed_file(legacy, item["filename"])) is not None
+        and (item["filename"] in failed or managed_file(private, item["filename"]) is None)
+    }
+
+
 async def async_load_backgrounds(
     hass: HomeAssistant,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
@@ -1293,13 +1347,15 @@ async def async_load_backgrounds(
     store = get_background_store(hass)
     saved = await store.async_load()
     stored_backgrounds = normalize_saved_backgrounds(saved)
-    directory = Path(
-        hass.config.path("www", BACKGROUND_DIRECTORY)
+    directory = Path(hass.config.path(*PRIVATE_DIRECTORY))
+    pending = await hass.async_add_executor_job(
+        background_migration_pending, hass, stored_backgrounds
     )
     backgrounds, changed = await hass.async_add_executor_job(
         sync_background_library,
         directory,
         stored_backgrounds,
+        pending,
     )
 
     if changed or saved is None:
@@ -1309,6 +1365,7 @@ async def async_load_backgrounds(
         background_results,
         directory,
         backgrounds,
+        pending,
     )
     return backgrounds, results
 
@@ -1417,7 +1474,7 @@ async def async_refresh_theme_registry(hass: HomeAssistant) -> None:
     )
     legacy_raw = await get_store(hass).async_load()
     try:
-        legacy_settings = normalize_settings(legacy_raw or {})
+        legacy_settings = normalize_stored_settings(legacy_raw or {})
     except (vol.Invalid, TypeError, ValueError):
         legacy_settings = default_settings()
 
@@ -1509,6 +1566,8 @@ def decode_and_write_background(
         image_data,
         mime_type,
     )
+    if not safe_directory(target_path.parent):
+        raise OSError("Unsafe Theme Studio background directory")
 
     target_path.parent.mkdir(
         parents=True,
@@ -1560,7 +1619,7 @@ async def async_generate_and_apply_theme(
 
     legacy_raw = await get_store(hass).async_load()
     try:
-        legacy_settings = normalize_settings(legacy_raw or {})
+        legacy_settings = normalize_stored_settings(legacy_raw or {})
     except (vol.Invalid, TypeError, ValueError):
         legacy_settings = default_settings()
 
@@ -1581,6 +1640,25 @@ async def async_generate_and_apply_theme(
     )
 
     return theme_name_for_user(user_id)
+
+
+@websocket_api.websocket_command({vol.Required("type"): "theme_studio/card_designs"})
+@websocket_api.async_response
+@storage_locked
+async def websocket_card_designs(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Return only the signed-in user's local CSS. Never migrate on dashboard load."""
+    saved = await get_user_store(hass).async_load()
+    users = saved.get("users") if isinstance(saved, dict) else None
+    raw = users.get(connection.user.id) if isinstance(users, dict) else None
+    css = ""
+    if isinstance(raw, dict):
+        effects = normalize_user_state(raw)["settings"]["effects"]
+        css = build_card_designs_css(effects["cardDesigns"])
+    connection.send_result(msg["id"], {"css": css})
 
 
 @websocket_api.websocket_command(
@@ -1669,6 +1747,9 @@ def websocket_preview_theme(
         vol.Required(
             "type"
         ): "theme_studio/save_settings",
+        vol.Optional("card_design"): CARD_DESIGN_SCHEMA,
+        vol.Optional("theme_in_use"): bool,
+        vol.Optional("preserve_card_designs"): bool,
         vol.Required("settings"): dict,
         vol.Optional(
             "active_profile_id"
@@ -1705,6 +1786,34 @@ async def websocket_save_settings(
     state, _ = await async_load_user_state(hass, user_id)
     original_user_state = normalize_user_state(state)
     active_profile_id = msg.get("active_profile_id", "")
+    if "card_design" in msg:
+        # Keep the latest profile, palette and other cards, even in a stale editor.
+        design = msg["card_design"]
+        settings = normalize_settings(state["settings"])
+        effects = settings["effects"]
+        designs = [
+            item for item in effects["cardDesigns"]
+            if item["target"] != design["target"]
+        ]
+        if design["enabled"]:
+            designs.append(design)
+        try:
+            settings["effects"] = normalize_effects({**effects, "cardDesigns": designs})
+        except (vol.Invalid, TypeError, ValueError) as error:
+            connection.send_error(msg["id"], "invalid_settings", str(error))
+            return
+        if not msg.get("theme_in_use") or not state["theme_studio_active"]:
+            state["settings"] = settings
+            await async_save_user_state(hass, user_id, state)
+            connection.send_result(msg["id"], {
+                "success": True,
+                "settings": settings,
+                "css": build_card_designs_css(settings["effects"]["cardDesigns"]),
+            })
+            return
+        active_profile_id = state["active_profile_id"]
+    elif msg.get("preserve_card_designs"):
+        settings["effects"]["cardDesigns"] = state["settings"]["effects"]["cardDesigns"]
 
     if active_profile_id:
         profiles = split_profiles(state["profiles"])
@@ -1947,6 +2056,7 @@ async def websocket_restore_last_design(
         theme_studio_active=msg["current_theme_studio_active"],
     )
     previous_state = normalize_user_state(state)
+    recovery["settings"]["effects"]["cardDesigns"] = state["settings"]["effects"]["cardDesigns"]
     state.update(
         {
             "settings": recovery["settings"],
@@ -2569,6 +2679,7 @@ async def websocket_import_gallery_design(
 )
 @websocket_api.require_admin
 @websocket_api.async_response
+@storage_locked
 async def websocket_get_backgrounds(
     hass: HomeAssistant,
     connection: websocket_api.ActiveConnection,
@@ -2583,6 +2694,9 @@ async def websocket_get_backgrounds(
         {
             "backgrounds": results,
             "maximum": MAX_BACKGROUNDS,
+            "migration_pending": len(
+                hass.data.get(DOMAIN, {}).get("background_migration_failures", [])
+            ),
         },
     )
 
@@ -2639,14 +2753,7 @@ async def websocket_rename_background(
         key=lambda item: item["name"].casefold()
     )
     await async_save_backgrounds(hass, backgrounds)
-    directory = Path(
-        hass.config.path("www", BACKGROUND_DIRECTORY)
-    )
-    results = await hass.async_add_executor_job(
-        background_results,
-        directory,
-        backgrounds,
-    )
+    _, results = await async_load_backgrounds(hass)
 
     connection.send_result(
         msg["id"],
@@ -2750,9 +2857,12 @@ async def websocket_delete_background(
         )
         return
 
-    directory = Path(
-        hass.config.path("www", BACKGROUND_DIRECTORY)
-    )
+    directory = Path(hass.config.path(*PRIVATE_DIRECTORY))
+    pending = await hass.async_add_executor_job(background_migration_pending, hass, [background])
+    if background["filename"] in pending:
+        connection.send_error(msg["id"], "background_migration_pending",
+                              "Dieses Bild konnte noch nicht sicher verschoben werden.")
+        return
 
     try:
         await hass.async_add_executor_job(
@@ -2844,11 +2954,7 @@ async def websocket_upload_background(
         return
 
     target_path = Path(
-        hass.config.path(
-            "www",
-            BACKGROUND_DIRECTORY,
-            filename,
-        )
+        hass.config.path(*PRIVATE_DIRECTORY, filename)
     )
 
     try:
@@ -2922,6 +3028,8 @@ def async_register_websocket_commands(
     hass: HomeAssistant,
 ) -> None:
     """Register Theme Studio WebSocket commands."""
+
+    websocket_api.async_register_command(hass, websocket_card_designs)
 
     websocket_api.async_register_command(
         hass,

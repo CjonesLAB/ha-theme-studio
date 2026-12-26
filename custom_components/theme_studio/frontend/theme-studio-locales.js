@@ -1,7 +1,7 @@
-import { MESSAGES as DE_MESSAGES } from "./locales/de.js?v=0.12.0";
-import { MESSAGES as EN_MESSAGES } from "./locales/en.js?v=0.12.0";
-import { MESSAGES as FR_MESSAGES } from "./locales/fr.js?v=0.12.0";
-import { MESSAGES as ES_MESSAGES } from "./locales/es.js?v=0.12.0";
+import { MESSAGES as DE_MESSAGES } from "./locales/de.js?v=0.12.1";
+import { MESSAGES as EN_MESSAGES } from "./locales/en.js?v=0.12.1";
+import { MESSAGES as FR_MESSAGES } from "./locales/fr.js?v=0.12.1";
+import { MESSAGES as ES_MESSAGES } from "./locales/es.js?v=0.12.1";
 
 const TRANSLATIONS = Object.freeze({
   de: DE_MESSAGES,
@@ -30,6 +30,27 @@ function normalizedLanguage(language) {
 
 function normalizedText(value) {
   return String(value || "").replace(/\s+/g, " ").trim();
+}
+
+const BACKGROUND_PRIVACY_NOTICES = new Map([
+  ["de", "Das Bild wird außerhalb des öffentlichen Ordners gespeichert. Angemeldete Benutzer können es in Theme-Studio-Designs sehen. Bild hochladen?"],
+  ["en", "This image will be stored outside the public folder. Signed-in users can see it in Theme Studio designs. Upload image?"],
+  ["fr", "L’image sera stockée en dehors du dossier public. Les utilisateurs connectés pourront la voir dans les designs de Theme Studio. Importer l’image ?"],
+  ["es", "La imagen se guardará fuera de la carpeta pública. Los usuarios que hayan iniciado sesión podrán verla en los diseños de Theme Studio. ¿Subir la imagen?"],
+]);
+
+export function backgroundPrivacyNotice(language) {
+  return BACKGROUND_PRIVACY_NOTICES.get(normalizedLanguage(language)) ?? BACKGROUND_PRIVACY_NOTICES.get("en");
+}
+
+export function backgroundMigrationNotice(language) {
+  const messages = {
+    de: "Nicht alle Bilder konnten verschoben werden. Alte Bildlinks können noch öffentlich sein.",
+    en: "Some images could not be moved. Old image links may still be public.",
+    fr: "Certaines images n’ont pas pu être déplacées. Les anciens liens peuvent encore être publics.",
+    es: "No se pudieron trasladar todas las imágenes. Es posible que algunos enlaces antiguos sigan siendo públicos.",
+  };
+  return messages[normalizedLanguage(language)];
 }
 
 function translatePatterns(text, language) {

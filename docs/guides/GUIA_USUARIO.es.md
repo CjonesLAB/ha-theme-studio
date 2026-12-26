@@ -1,10 +1,10 @@
-# Theme Studio 0.12.0 - Guía de usuario
+# Theme Studio 0.12.1 - Guía de usuario
 
 [English](USER_GUIDE.en.md) | [Deutsch](BENUTZERHANDBUCH.de.md) | [Français](GUIDE_UTILISATEUR.fr.md) | **Español**
 
 [Descargar PDF](../downloads/theme-studio-guia-usuario-es.pdf) | [Última versión](https://github.com/CjonesLAB/ha-theme-studio/releases/latest) | [Informar de un problema](https://github.com/CjonesLAB/ha-theme-studio/issues)
 
-Esta guía explica Theme Studio, desde la instalación hasta el diseño visual móvil del panel y la gestión segura de las reglas heredadas. Se aplica a la versión **0.12.0**.
+Esta guía explica Theme Studio, desde la instalación hasta el diseño visual móvil del panel y la gestión segura de las reglas heredadas. Se aplica a la versión **0.12.1**.
 
 > Crea siempre una copia de seguridad completa de Home Assistant antes de instalar, actualizar o realizar cambios importantes en un diseño.
 
@@ -194,6 +194,8 @@ La cabecera y la barra lateral admiten colores propios para fondo, texto, iconos
 ![Selección del fondo y biblioteca de imágenes](../images/fine-settings-background-library-v090.png)
 
 Elige un color, degradado o imagen. La biblioteca admite hasta 24 archivos JPG, PNG o WebP.
+
+Theme Studio guarda las imágenes subidas en una carpeta protegida, fuera de `www`. Al actualizar, las imágenes identificadas como subidas a Theme Studio se trasladan automáticamente y siguen vinculadas a tus diseños. Los demás archivos no se modifican. Si usaste un enlace antiguo de `/local/` fuera de Theme Studio, sustitúyelo por separado. Solo los administradores gestionan la biblioteca; los usuarios que hayan iniciado sesión siguen viendo las imágenes en sus paneles.
 
 - Solo los administradores pueden añadir, renombrar o eliminar imágenes compartidas.
 - Cada administrador puede elegir una imagen disponible para su diseño personal.

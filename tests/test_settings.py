@@ -323,6 +323,20 @@ def test_card_design_offers_carbon_and_metal_materials() -> None:
     assert "background-size: cover, 100% 3px !important" in css
 
 
+@pytest.mark.parametrize("kind", ["texture", "image"])
+def test_local_card_background_keeps_frontend_color_token(kind: str) -> None:
+    """Keep the 0.12.2 CSS contract. The frontend handles missing theme variables."""
+    design = _card_design(
+        backgroundColor="", backgroundType=kind, style="tech-frame",
+        backgroundImage="/theme_studio_files/textures/carbon-01-classic.webp",
+    )
+    css = build_card_designs_css([design])
+    assert "color-mix(in srgb, var(--ha-card-background)" in css
+    assert "var(--ha-card-background, var(--card-background-color)) 28%" not in css
+    design["backgroundColor"] = "#24333d"
+    assert "color-mix(in srgb, #24333d" in build_card_designs_css([design])
+
+
 def test_card_design_accepts_bundled_texture_library_paths() -> None:
     """Bundled textures are allowed without opening arbitrary remote URLs."""
 
@@ -356,11 +370,11 @@ def test_profile_accepts_bundled_texture_as_dashboard_background() -> None:
     assert normalized["background"] == "texture"
     assert normalized["backgroundImage"] == (
         "/theme_studio_files/background-textures/"
-        "wood-01-walnut.webp?v=0.12.0"
+        "wood-01-walnut.webp?v=0.12.1"
     )
     assert (
         'url("/theme_studio_files/background-textures/'
-        'wood-01-walnut.webp?v=0.12.0")'
+        'wood-01-walnut.webp?v=0.12.1")'
         in background
     )
     assert "center / cover no-repeat fixed" in background
@@ -412,6 +426,7 @@ def test_card_designs_reject_duplicate_targets_and_remote_images() -> None:
         'ha-card { background: url("https://example.com/a.png"); }',
         "ha-card { background: url(data:image/png;base64,AAAA); }",
         "ha-card { width: expression(alert(1)); }",
+        'ha-card { background: image-set("https://example.com/a.png" 1x); }',
     ],
 )
 def test_expert_css_rejects_remote_or_active_content(css: str) -> None:
@@ -428,6 +443,24 @@ def test_expert_css_rejects_remote_or_active_content(css: str) -> None:
 
     with pytest.raises(vol.Invalid):
         normalize_effects(effects)
+
+
+def test_stored_design_keeps_palette_when_legacy_css_is_not_supported() -> None:
+    """New CSS policy must not reset a user's existing design."""
+    from custom_components.theme_studio.websocket import (
+        default_settings,
+        normalize_stored_settings,
+    )
+
+    original = default_settings()
+    original["light"]["primaryColor"] = "#224466"
+    original["effects"]["expertCssEnabled"] = True
+    original["effects"]["expertCss"] = 'ha-card { background: url("/local/photo.jpg"); }'
+    saved = normalize_stored_settings(original)
+
+    assert saved["light"]["primaryColor"] == "#224466"
+    assert saved["effects"]["expertCss"] == ""
+    assert original["effects"]["expertCss"]
 
 
 def _expert_rule(**changes: object) -> dict[str, object]:
@@ -625,11 +658,11 @@ def test_global_card_texture_is_normalized_and_exported_as_theme_variable() -> N
     assert normalized["background"] == "color"
     assert normalized["backgroundImage"] == ""
     assert normalized["cardBackgroundImage"] == (
-        "/theme_studio_files/textures/carbon-01-classic.webp?v=0.12.0"
+        "/theme_studio_files/textures/carbon-01-classic.webp?v=0.12.1"
     )
     assert values["theme-studio-card-background-image"] == (
         'url("/theme_studio_files/textures/'
-        'carbon-01-classic.webp?v=0.12.0")'
+        'carbon-01-classic.webp?v=0.12.1")'
     )
     assert values["theme-studio-card-texture-opacity"] == "0.92"
     assert values["theme-studio-card-texture-darkening"] == "0.35"
@@ -643,7 +676,7 @@ def test_global_card_texture_is_normalized_and_exported_as_theme_variable() -> N
         "linear-gradient(rgba(0, 0, 0, 0.35), "
         "rgba(0, 0, 0, 0.35)), "
         'url("/theme_studio_files/textures/'
-        'carbon-01-classic.webp?v=0.12.0")'
+        'carbon-01-classic.webp?v=0.12.1")'
     )
     assert values["theme-studio-overlay-backdrop-filter"] == "none"
 

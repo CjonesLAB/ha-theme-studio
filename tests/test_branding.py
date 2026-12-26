@@ -9,8 +9,8 @@ import pytest
 import yaml
 
 ROOT = Path(__file__).parents[1]
-RELEASE_VERSION = "0.12.0"
-DOCUMENTED_RELEASE_VERSION = "0.12.0"
+RELEASE_VERSION = "0.12.1"
+DOCUMENTED_RELEASE_VERSION = "0.12.1"
 
 
 @pytest.mark.parametrize("filename,size", [("icon.png", 256), ("icon@2x.png", 512)])
@@ -59,7 +59,10 @@ def test_release_version_and_frontend_cache_are_consistent() -> None:
 
     assert manifest["version"] == RELEASE_VERSION
     assert re.search(rf'^VERSION = "{re.escape(RELEASE_VERSION)}"$', constants, re.MULTILINE)
-    assert re.search(rf'^FRONTEND_REVISION = "{re.escape(RELEASE_VERSION)}"$', constants, re.MULTILINE)
+    assert re.search(
+        rf'^FRONTEND_REVISION = "{re.escape(RELEASE_VERSION)}(?:-[a-z0-9.-]+)?"$',
+        constants, re.MULTILINE,
+    )
     assert f'theme-studio-locales.js?v={RELEASE_VERSION}' in panel
     assert f'theme-studio-textures.js?v={RELEASE_VERSION}' in panel
     assert f'theme-studio-css-library.js?v={RELEASE_VERSION}' in panel
@@ -96,7 +99,7 @@ def test_release_version_and_frontend_cache_are_consistent() -> None:
         assert DOCUMENTED_RELEASE_VERSION in content
         assert warning_label in content
         assert "    extra_module_url:" not in content
-        assert "v012/theme-studio-overview.png" in content
+        assert "v012/theme-studio-overview-v0121.png" in content
         assert "v011/device-cards-overview-v0110.png" in content
         assert "v011/cover-card-v0111.png" in content
         assert "v011/cover-card-editor-v0111.png" in content

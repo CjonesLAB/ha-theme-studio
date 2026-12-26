@@ -1,10 +1,10 @@
-# Theme Studio 0.12.0 - Guide utilisateur
+# Theme Studio 0.12.1 - Guide utilisateur
 
 [English](USER_GUIDE.en.md) | [Deutsch](BENUTZERHANDBUCH.de.md) | **Français** | [Español](GUIA_USUARIO.es.md)
 
 [Télécharger le PDF](../downloads/theme-studio-guide-utilisateur-fr.pdf) | [Dernière version](https://github.com/CjonesLAB/ha-theme-studio/releases/latest) | [Signaler un problème](https://github.com/CjonesLAB/ha-theme-studio/issues)
 
-Ce guide présente Theme Studio, de l’installation à la conception visuelle mobile du tableau de bord et à la gestion sûre des anciennes règles. Il s’applique à la version **0.12.0**.
+Ce guide présente Theme Studio, de l’installation à la conception visuelle mobile du tableau de bord et à la gestion sûre des anciennes règles. Il s’applique à la version **0.12.1**.
 
 > Créez toujours une sauvegarde complète de Home Assistant avant une installation, une mise à jour ou une modification importante du design.
 
@@ -194,6 +194,8 @@ L’en-tête et la barre latérale disposent de couleurs propres pour l’arriè
 ![Choix de l’arrière-plan et bibliothèque d’images](../images/fine-settings-background-library-v090.png)
 
 Choisissez une couleur, un dégradé ou une image. La bibliothèque accepte jusqu’à 24 fichiers JPG, PNG ou WebP.
+
+Theme Studio conserve les images importées dans un dossier protégé, en dehors de `www`. Lors de la mise à jour, les images identifiées comme des imports de Theme Studio sont déplacées automatiquement et restent associées à vos designs. Les autres fichiers ne sont pas modifiés. Si vous avez utilisé un ancien lien `/local/` en dehors de Theme Studio, remplacez-le séparément. Seuls les administrateurs gèrent la bibliothèque ; les utilisateurs connectés voient toujours les images sur leurs tableaux de bord.
 
 - Seuls les administrateurs peuvent ajouter, renommer ou supprimer les images partagées.
 - Chaque administrateur peut sélectionner une image disponible pour son design personnel.

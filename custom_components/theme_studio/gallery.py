@@ -56,6 +56,7 @@ async def _async_get_json(
         async with asyncio.timeout(REQUEST_TIMEOUT_SECONDS):
             async with session.get(
                 url,
+                allow_redirects=False,
                 headers={
                     "Accept": "application/json",
                     "User-Agent": f"Home-Assistant-Theme-Studio/{VERSION}",
