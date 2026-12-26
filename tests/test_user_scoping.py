@@ -270,3 +270,45 @@ async def test_forced_gallery_refresh_rejects_non_admin() -> None:
                 "refresh": True,
             },
         )
+
+
+async def test_standalone_card_design(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Save, reload, apply a global profile and reset without touching another user."""
+    store = MemoryStore({"users": {
+        "a": _state("#111111", active=False),
+        "b": _state("#222222", active=False),
+    }})
+    generator = AsyncMock(return_value="Theme Studio")
+    monkeypatch.setattr(websocket, "get_user_store", lambda _hass: store)
+    monkeypatch.setattr(websocket, "async_generate_and_apply_theme", generator)
+    conn = ResultConnection("a")
+    design = {
+        "id": "abcdef012345", "target": "0123456789abcdef", "enabled": True,
+        "style": "tech-frame", "backgroundType": "waves", "backgroundColor": "",
+        "backgroundImage": "", "backgroundOpacity": 72, "backgroundDarkening": 20,
+        "textColor": "", "iconColor": "",
+    }
+    msg = {"id": 1, "settings": websocket.default_settings(), "card_design": design,
+           "theme_in_use": False}
+    save = unwrap(websocket.websocket_save_settings)
+    load = unwrap(websocket.websocket_card_designs)
+    await save(object(), conn, msg)
+    assert conn.error is None
+    assert store.value["users"]["a"]["theme_studio_active"] is False
+    assert store.value["users"]["a"]["settings"]["dark"]["primaryColor"] == "#111111"
+    generator.assert_not_awaited()
+    await load(object(), conn, {"id": 2})
+    assert design["target"] in conn.result["css"]
+    assert "tech-frame" in conn.result["css"]
+    other = ResultConnection("b")
+    await load(object(), other, {"id": 3})
+    assert other.result == {"css": ""}
+    await save(object(), conn, {"id": 4, "settings": websocket.default_settings(),
+                                "preserve_card_designs": True})
+    assert conn.result["settings"]["effects"]["cardDesigns"] == [design]
+    generator.assert_awaited_once()
+    design["enabled"] = False
+    await save(object(), conn, msg)
+    await load(object(), conn, {"id": 5})
+    assert conn.result == {"css": ""}
+    generator.assert_awaited_once()

@@ -1,10 +1,10 @@
-# Theme Studio 0.12.0 - User Guide
+# Theme Studio 0.12.1 - User Guide
 
 **English** | [Deutsch](BENUTZERHANDBUCH.de.md) | [Français](GUIDE_UTILISATEUR.fr.md) | [Español](GUIA_USUARIO.es.md)
 
 [Download PDF](../downloads/theme-studio-user-guide-en.pdf) | [Latest release](https://github.com/CjonesLAB/ha-theme-studio/releases/latest) | [Report an issue](https://github.com/CjonesLAB/ha-theme-studio/issues)
 
-This guide explains Theme Studio from installation through mobile-first visual dashboard design and safe management of legacy rules. It applies to version **0.12.0**.
+This guide explains Theme Studio from installation through mobile-first visual dashboard design and safe management of legacy rules. It applies to version **0.12.1**.
 
 > Always create a complete Home Assistant backup before installation, updates, or major design changes.
 
@@ -196,6 +196,8 @@ Header and sidebar can use custom background, text, icon, and accent colors. The
 ![Background selection and image library](../images/fine-settings-background-library-v090.png)
 
 Choose a solid color, gradient, or custom image. The image library supports up to 24 JPG, PNG, or WebP files.
+
+Theme Studio stores uploads in a protected folder outside `www`. When you update, uploads that belong to Theme Studio move automatically and stay linked to your designs. Other files are left alone. If you used an old `/local/` link outside Theme Studio, replace it separately. Only admins manage the library; signed-in users can still see the images in their dashboard designs.
 
 - Only administrators can add, rename, or delete shared images.
 - Every administrator can select an available shared image for a private design.

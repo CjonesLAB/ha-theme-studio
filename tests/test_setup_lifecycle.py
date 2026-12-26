@@ -79,7 +79,9 @@ async def test_setup_registers_frontend_resources_only_once(monkeypatch) -> None
             frontend.DATA_EXTRA_MODULE_URL: manager,
             "frontend_panels": {},
         },
-        http=SimpleNamespace(async_register_static_paths=register_static),
+        http=SimpleNamespace(
+            async_register_static_paths=register_static, register_view=Mock()
+        ),
     )
     add_module = Mock()
     register_panel = AsyncMock()
@@ -121,6 +123,7 @@ async def test_setup_registers_frontend_resources_only_once(monkeypatch) -> None
         "async_refresh_theme_registry",
         refresh_registry,
     )
+    monkeypatch.setattr(theme_studio, "async_migrate_backgrounds", AsyncMock(return_value=[]))
 
     assert await theme_studio.async_setup_entry(
         hass,  # type: ignore[arg-type]
@@ -133,6 +136,7 @@ async def test_setup_registers_frontend_resources_only_once(monkeypatch) -> None
     )
 
     register_static.assert_awaited_once()
+    hass.http.register_view.assert_called_once()
     register_panel.assert_awaited_once()
     register_websockets.assert_called_once_with(hass)
     register_cover_motion.assert_called_once_with(hass)

@@ -4,13 +4,29 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
 from custom_components.theme_studio import gallery
 
 PUBLIC_ID = "12345678-1234-4123-8123-123456789abc"
+
+
+def test_gallery_uses_canonical_https_endpoints() -> None:
+    """Request the gallery list and download routes without a slash redirect."""
+    assert gallery.GALLERY_LIST_URL == "https://ha-theme-studio.com/api/designs/"
+    assert gallery.GALLERY_DOWNLOAD_URL == "https://ha-theme-studio.com/download/"
+
+
+async def test_gallery_get_disables_redirects(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep the request on its configured HTTPS endpoint."""
+    session = MagicMock()
+    session.get.return_value.__aenter__.return_value = SimpleNamespace(status=302)
+    monkeypatch.setattr(gallery, "async_get_clientsession", lambda _hass: session)
+    with pytest.raises(gallery.GalleryError):
+        await gallery._async_get_json(None, gallery.GALLERY_LIST_URL, 1024)
+    assert session.get.call_args.kwargs["allow_redirects"] is False
 
 
 async def test_malformed_preview_does_not_break_gallery(monkeypatch: Any) -> None:

@@ -17,7 +17,9 @@ from .cover_motion import (
     async_register_cover_motion_commands,
 )
 from .cover_planner import DATA_PLANNER, CoverPlanner, register_planner_commands
+from .private_backgrounds import PrivateBackgroundView
 from .websocket import (
+    async_migrate_backgrounds,
     async_refresh_theme_registry,
     async_register_websocket_commands,
 )
@@ -123,6 +125,7 @@ async def async_setup_entry(
         )
 
     if not hass.data[DOMAIN].get(DATA_WEBSOCKET_REGISTERED):
+        hass.http.register_view(PrivateBackgroundView(hass))
         async_register_websocket_commands(hass)
         async_register_cover_motion_commands(hass)
         register_planner_commands(hass)
@@ -130,6 +133,8 @@ async def async_setup_entry(
 
     try:
         await async_refresh_theme_registry(hass)
+        if await async_migrate_backgrounds(hass):
+            _LOGGER.warning("Some Theme Studio backgrounds could not be moved; old public access may remain")
     except Exception:  # noqa: BLE001 - setup remains available for recovery
         _LOGGER.exception("Theme Studio themes could not be refreshed during setup")
 

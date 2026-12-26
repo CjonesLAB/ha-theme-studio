@@ -1,10 +1,10 @@
-# Theme Studio 0.12.0 - Benutzerhandbuch
+# Theme Studio 0.12.1 - Benutzerhandbuch
 
 [English](USER_GUIDE.en.md) | **Deutsch** | [Français](GUIDE_UTILISATEUR.fr.md) | [Español](GUIA_USUARIO.es.md)
 
 [PDF herunterladen](../downloads/theme-studio-benutzerhandbuch-de.pdf) | [Aktuelle Version](https://github.com/CjonesLAB/ha-theme-studio/releases/latest) | [Fehler melden](https://github.com/CjonesLAB/ha-theme-studio/issues)
 
-Dieses Handbuch erklärt Theme Studio vollständig - von der Installation bis zur mobilen visuellen Dashboard-Gestaltung und sicheren Verwaltung vorhandener Altregeln. Es gilt für Version **0.12.0**.
+Dieses Handbuch erklärt Theme Studio vollständig - von der Installation bis zur mobilen visuellen Dashboard-Gestaltung und sicheren Verwaltung vorhandener Altregeln. Es gilt für Version **0.12.1**.
 
 > Vor Installation, Update oder größeren Designänderungen immer ein vollständiges Home-Assistant-Backup erstellen.
 
@@ -196,6 +196,8 @@ Kopfzeile und Seitenleiste lassen sich mit eigenen Hintergrund-, Text-, Symbol- 
 ![Hintergrundauswahl und Bildbibliothek](../images/fine-settings-background-library-v090.png)
 
 Zur Verfügung stehen einfarbige Flächen, Farbverläufe und eigene Bilder. In der Bildbibliothek können bis zu 24 JPG-, PNG- oder WebP-Dateien verwaltet werden.
+
+Theme Studio speichert eigene Uploads geschützt außerhalb von `www`. Beim Update ziehen eindeutig zugeordnete Uploads automatisch um; die Designs behalten ihre Bilder. Andere Dateien bleiben unverändert. Hast du einen alten `/local/`-Link außerhalb von Theme Studio eingebaut, musst du ihn separat ersetzen. Nur Admins verwalten die Bibliothek; angemeldete Benutzer sehen die Bilder weiterhin in ihren Dashboard-Designs.
 
 - Nur Administratoren können gemeinsame Hintergrundbilder hinzufügen, umbenennen oder löschen.
 - Jeder Administrator kann ein vorhandenes Bild für sein eigenes Design auswählen.

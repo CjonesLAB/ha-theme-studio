@@ -400,6 +400,48 @@ export class ThemeStudioDevicePreviewMixin {
     dashboard.dataset.readOnlyGuard = "1";
   }
 
+  _syncDevicePreviewBackground(dashboard, homeAssistant, background) {
+    // Lovelace's view-specific background takes precedence over theme variables.
+    // Override the painted layer in the iframe, not the underlying view config.
+    const roots = [homeAssistant.shadowRoot].filter(Boolean);
+    let viewRoot;
+    for (let index = 0; index < roots.length; index += 1) {
+      const root = roots[index];
+      viewRoot = root.querySelector("hui-root")?.shadowRoot;
+      if (viewRoot) break;
+      for (const element of root.querySelectorAll("*")) {
+        if (element.shadowRoot) roots.push(element.shadowRoot);
+      }
+    }
+
+    if (!viewRoot) {
+      const attempts = Number(dashboard.dataset.previewBackgroundAttempts || 0);
+      if (background && attempts < 24) {
+        dashboard.dataset.previewBackgroundAttempts = String(attempts + 1);
+        this._scheduleDevicePreviewTheme(dashboard, 150);
+      }
+      return;
+    }
+
+    delete dashboard.dataset.previewBackgroundAttempts;
+    const id = "theme-studio-preview-background";
+    let style = viewRoot.querySelector(`#${id}`);
+    if (!background) {
+      style?.remove();
+    } else if (!style) {
+      style = homeAssistant.ownerDocument.createElement("style");
+      style.id = id;
+      style.textContent = `
+        #view > hui-view-background,
+        #view:not(:has(> hui-view-background)) {
+          background: var(--theme-studio-preview-background) !important;
+          opacity: 1 !important;
+        }
+      `;
+      viewRoot.append(style);
+    }
+  }
+
   async _applyDevicePreviewTheme(dashboard) {
     if (
       !dashboard?.isConnected
@@ -451,6 +493,11 @@ export class ThemeStudioDevicePreviewMixin {
       dashboard.dataset.themePreview === "ready"
       && dashboard._themeStudioPreviewSignature === signature
     ) {
+      this._syncDevicePreviewBackground(
+        dashboard,
+        homeAssistant,
+        documentRoot.style.getPropertyValue("--theme-studio-preview-background")
+      );
       return;
     }
 
@@ -486,6 +533,7 @@ export class ThemeStudioDevicePreviewMixin {
     }
 
     const values = preview?.values || {};
+    this._loadPreviewPrivateBackgrounds?.(homeAssistant.ownerDocument, values);
     const targets = [documentRoot, body, homeAssistant].filter(Boolean);
     const properties = new Set(
       Object.keys(values).map((key) =>
@@ -513,6 +561,9 @@ export class ThemeStudioDevicePreviewMixin {
     dashboard._themeStudioPreviewProperties = properties;
     dashboard._themeStudioPreviewSignature = signature;
     dashboard.dataset.themePreview = "ready";
+    const background = values["lovelace-background"] || "";
+    documentRoot.style.setProperty("--theme-studio-preview-background", background);
+    this._syncDevicePreviewBackground(dashboard, homeAssistant, background);
   }
 
   _refreshDevicePreview(force = false) {

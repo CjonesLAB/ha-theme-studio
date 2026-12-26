@@ -8,6 +8,7 @@ import re
 from typing import Any
 
 from .const import NAME as THEME_NAME
+from .private_backgrounds import background_filename, css_background_image
 
 
 def hex_to_rgb(
@@ -55,25 +56,10 @@ def build_background(
         ")"
     )
 
-    if profile["background"] == "texture" and profile["backgroundImage"]:
-        image_url = json.dumps(
-            profile["backgroundImage"]
-        )
-
+    if profile["background"] in ("texture", "image") and profile["backgroundImage"]:
         return (
             f"{overlay}, "
-            f"url({image_url}) "
-            "center / cover no-repeat fixed"
-        )
-
-    if profile["background"] == "image" and profile["backgroundImage"]:
-        image_url = json.dumps(
-            profile["backgroundImage"]
-        )
-
-        return (
-            f"{overlay}, "
-            f"url({image_url}) "
+            f'{css_background_image(profile["backgroundImage"])} '
             "center / cover no-repeat fixed"
         )
 
@@ -159,7 +145,7 @@ def build_mode_values(
         profile["cardOpacity"],
     )
     card_background_image = (
-        f'url({json.dumps(profile["cardBackgroundImage"])})'
+        css_background_image(profile["cardBackgroundImage"])
         if profile["cardBackgroundImage"]
         else "none"
     )
@@ -192,6 +178,14 @@ def build_mode_values(
         "secondary-background-color": background,
         "card-background-color": card_background,
         "ha-card-background": card_background,
+        "theme-studio-private-backgrounds": ",".join(
+            filename
+            for reference in (
+                profile["backgroundImage"] if profile["background"] in ("image", "texture") else "",
+                profile["cardBackgroundImage"],
+            )
+            if (filename := background_filename(reference))
+        ),
         "ha-card-border-radius": (
             f'{profile["borderRadius"]}px'
         ),
@@ -562,7 +556,7 @@ def build_card_designs_css(designs: list[dict[str, Any]]) -> str:
             image_fade = 100 - opacity
             declarations.extend(
                 (
-                    f'background-image: linear-gradient(rgba(0,0,0,{darkening:.2f}), rgba(0,0,0,{darkening:.2f})), linear-gradient(color-mix(in srgb, {background_color} {image_fade}%, transparent), color-mix(in srgb, {background_color} {image_fade}%, transparent)), url("{design["backgroundImage"]}") !important;',
+                    f'background-image: linear-gradient(rgba(0,0,0,{darkening:.2f}), rgba(0,0,0,{darkening:.2f})), linear-gradient(color-mix(in srgb, {background_color} {image_fade}%, transparent), color-mix(in srgb, {background_color} {image_fade}%, transparent)), {css_background_image(design["backgroundImage"])} !important;',
                     "background-position: center !important;",
                     "background-repeat: no-repeat !important;",
                     "background-size: cover !important;",

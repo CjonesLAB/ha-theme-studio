@@ -39,12 +39,16 @@ def test_cover_lists_the_linked_devices_manufacturer_and_model(monkeypatch):
         "async_get",
         lambda _: SimpleNamespace(async_get={"relay": relay}.get),
     )
-    hass = SimpleNamespace(states=SimpleNamespace(async_all=Mock(return_value=states)))
+    hass = SimpleNamespace(states=SimpleNamespace(
+        async_all=Mock(return_value=states),
+        get={state.entity_id: state for state in states}.get,
+    ))
     motion = SimpleNamespace(
         planner_reference=Mock(return_value=(None, False)),
         cover_setup_details=Mock(return_value=None),
     )
-    covers = CoverPlanner(hass, motion).covers()
+    planner = CoverPlanner(hass, motion)
+    covers = planner.covers()
 
     assert (
         covers["cover.terrace"]["manufacturer"],
@@ -54,6 +58,10 @@ def test_cover_lists_the_linked_devices_manufacturer_and_model(monkeypatch):
         covers["cover.virtual"]["manufacturer"],
         covers["cover.virtual"]["model"],
     ) == (None, None)
+    hass.states.async_all.reset_mock()
+    assert planner.covers("cover.terrace") == {"cover.terrace": covers["cover.terrace"]}
+    assert planner.covers("cover.missing") == {}
+    hass.states.async_all.assert_not_called()
 
 
 def verified_store():
@@ -96,7 +104,7 @@ async def test_restart_loads_persisted_schedule_and_dispatches_once(monkeypatch)
     planner = CoverPlanner(
         SimpleNamespace(config=SimpleNamespace(time_zone="Europe/Berlin")), None
     )
-    planner.covers = lambda: {
+    planner.covers = lambda entity=None: {
         "cover.office": {"area": "office", "classified": True},
         "cover.manual_only": {"area": "office", "classified": False},
     }
@@ -236,7 +244,7 @@ def evening_plan(monkeypatch):
             "needs_reference": True,
         }
     }
-    planner.covers = lambda: covers
+    planner.covers = lambda entity=None: covers
     rule = {
         "kind": "entity",
         "target": "cover.door",
@@ -360,7 +368,7 @@ async def test_save_rejects_new_overlap_between_room_and_individual_rule(monkeyp
     planner = CoverPlanner(
         SimpleNamespace(config=SimpleNamespace(time_zone="Europe/Berlin")), None
     )
-    planner.covers = lambda: {
+    planner.covers = lambda entity=None: {
         "cover.door": {"name": "Terrassentür", "area": "patio", "classified": True},
         "cover.window": {"name": "Fenster", "area": None, "classified": True},
     }
@@ -453,7 +461,7 @@ async def test_inactive_evening_rule_is_visible_but_never_dispatched(monkeypatch
     planner._cancel = Mock()
     planner._dispatch = AsyncMock()
     covers = {"cover.patio": {"area": "patio", "classified": True}}
-    planner.covers = lambda: covers
+    planner.covers = lambda entity=None: covers
     planner.plan["rules"] = [
         {
             "id": "evening",
@@ -501,7 +509,7 @@ async def test_room_colors_survive_old_clients_but_can_be_removed(monkeypatch):
         ),
     )
     planner = CoverPlanner(SimpleNamespace(), None)
-    planner.covers = lambda: {}
+    planner.covers = lambda entity=None: {}
     base = {"rules": [], "groups": []}
     await planner.save(
         {**base, "room_colors": {"office": "#D47E32", "deleted": "#112233"}},
@@ -560,7 +568,7 @@ async def test_skip_survives_restart_and_only_suppresses_the_selected_cover_and_
 
     async def start():
         planner = CoverPlanner(hass, None)
-        planner.covers = lambda: {
+        planner.covers = lambda entity=None: {
             entity: {"area": "patio", "classified": True}
             for entity in ("cover.door", "cover.window")
         }

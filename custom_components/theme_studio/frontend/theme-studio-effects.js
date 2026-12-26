@@ -1,7 +1,9 @@
-import { CARD_TEXTURE_LIBRARY } from "./theme-studio-textures.js?v=0.12.0";
+import { CARD_TEXTURE_LIBRARY } from "./theme-studio-textures.js?v=0.12.1";
+import { backgroundPrivacyNotice } from "./theme-studio-locales.js?v=0.12.1-private.1";
+import { backgroundCssImage, loadPrivateBackgrounds, privateBackgroundsFromCss } from "./theme-studio-private-backgrounds.js?v=0.12.1";
 
 const EFFECT_LAYER_ID = "theme-studio-effects-layer";
-const THEME_STUDIO_EFFECTS_VERSION = "0.12.0";
+const THEME_STUDIO_EFFECTS_VERSION = "0.12.1";
 const DIRECT_CARD_EDITOR_ENABLED = false;
 const NATIVE_CARD_DESIGN_EDITOR_ENABLED = true;
 
@@ -241,6 +243,7 @@ class ThemeStudioEffects {
     };
     this.reduceMotionEventHandler = () => this._readThemeSettings();
     this.visibilityEventHandler = () => {
+      if (!document.hidden && this.standaloneCards) this.standaloneCards.next = 0;
       if (document.hidden) {
         this._stopStartupSync();
         this._stopPolling();
@@ -1014,6 +1017,31 @@ class ThemeStudioEffects {
       );
   }
 
+  _standaloneCardCss(themeActive) {
+    const hass = this._getHass();
+    const user = hass?.user?.id;
+    if (themeActive || !user || !this._isDashboardPath()) {
+      this.standaloneCards = null;
+      return "";
+    }
+    let entry = this.standaloneCards;
+    if (!entry || entry.user !== user || entry.connection !== hass.connection) {
+      entry = { user, connection: hass.connection, css: "", next: 0 };
+      this.standaloneCards = entry;
+    }
+    if (Date.now() >= entry.next && hass.callWS) {
+      entry.next = Infinity;
+      hass.callWS({type: "theme_studio/card_designs"}).then((result) => {
+        if (this.standaloneCards !== entry) return;
+        entry.css = result.css || "";
+        this._readThemeSettings();
+      }).catch(() => {
+        entry.next = Date.now() + 30000;
+      });
+    }
+    return entry.css;
+  }
+
   _readThemeSettings() {
     this.themeComputedStyles = this._themeElements().map((element) =>
       window.getComputedStyle(element)
@@ -1131,7 +1159,10 @@ class ThemeStudioEffects {
         100
       );
 
-    const requestedExpertCssEnabled =
+    const themeActive = Boolean(this._readCssVariable("--theme-studio-card-shape")
+      || this._readCssVariable("--theme-studio-effect"));
+    const standaloneCss = this._standaloneCardCss(themeActive);
+    const requestedExpertCssEnabled = Boolean(standaloneCss) ||
       this._readNumberVariable(
         "--theme-studio-expert-css-enabled",
         DEFAULT_EXPERT_CSS_ENABLED ? 1 : 0,
@@ -1139,9 +1170,17 @@ class ThemeStudioEffects {
         1
       ) >= 0.5;
 
-    const requestedExpertCss = this._decodeExpertCss(
+    const requestedExpertCss = standaloneCss || this._decodeExpertCss(
       this._readCssVariable("--theme-studio-expert-css-b64")
     );
+    const privateImages = this._readCssVariable("--theme-studio-private-backgrounds");
+    const privateCardImages = privateBackgroundsFromCss(requestedExpertCss);
+    if (privateImages || privateCardImages.length) {
+      loadPrivateBackgrounds(this._getHass(), document, [
+        ...privateImages.split(","),
+        ...privateCardImages,
+      ]);
+    }
 
     const requestedLiquidGlass =
       this._readNumberVariable(
@@ -1163,10 +1202,7 @@ class ThemeStudioEffects {
     const requestedCardShapeValue = this._readCssVariable(
       "--theme-studio-card-shape"
     );
-    this.dashboardToolbarThemeActive = Boolean(
-      requestedCardShapeValue
-      || this._readCssVariable("--theme-studio-effect")
-    );
+    this.dashboardToolbarThemeActive = themeActive;
     this.dashboardToolbarExpertModeEnabled = requestedExpertCssEnabled;
     this._syncDashboardToolbarButton();
     const requestedCardShape = requestedCardShapeValue === "tech-frame"
@@ -1359,6 +1395,8 @@ class ThemeStudioEffects {
     this.cardBackgroundImage = nextCardBackgroundImage;
     this.expertCssEnabled = nextExpertCssEnabled;
     this.expertCss = requestedExpertCss;
+    // Keep the original for change detection. Prepare the stylesheet only on changes.
+    this.renderedExpertCss = this._withLocalTextureFallback(requestedExpertCss);
     this.localCardDesignStyles = this._parseLocalCardDesignStyles(
       requestedExpertCss
     );
@@ -1614,7 +1652,9 @@ class ThemeStudioEffects {
   }
 
   _checkCardStates() {
-    if (NATIVE_CARD_DESIGN_EDITOR_ENABLED) {
+    if (NATIVE_CARD_DESIGN_EDITOR_ENABLED && (
+      this.nativeCardDesignEditors.size > 0 || this._isHomeAssistantDashboardEditMode()
+    )) {
       this._syncNativeCardDesignEditors();
     }
     this._syncLiquidGlassCards();
@@ -1959,6 +1999,18 @@ class ThemeStudioEffects {
     return legacyId
       ? this.localCardDesignStyles.get(`id:${legacyId}`) || ""
       : "";
+  }
+
+  _withLocalTextureFallback(css) {
+    // The HA default theme may only define --card-background-color.
+    // Scope the preview fallback to generated image layers, leaving user CSS intact.
+    if (!css.includes("var(--ha-card-background)")) return css;
+    return css.replace(/ha-card\[data-theme-studio-(?:card-key|id)="[^"]+"\]\s*\{[^}]*\}/g, block => {
+      if (!/--theme-studio-local-card-design:\s*1\b/.test(block)) return block;
+      return block.replace(/background-image:\s*linear-gradient\([^;{}]*?url\(/g, layer =>
+        layer.replaceAll("var(--ha-card-background)", "var(--ha-card-background, var(--card-background-color))")
+      );
+    });
   }
 
   _parseLocalCardDesignStyles(css) {
@@ -3798,8 +3850,9 @@ class ThemeStudioEffects {
       target.appendChild(style);
     }
 
-    if (style.textContent !== this.expertCss) {
-      style.textContent = this.expertCss;
+    const css = this.renderedExpertCss ?? this.expertCss;
+    if (style.textContent !== css) {
+      style.textContent = css;
     }
 
     this.expertStyleElements.add(style);
@@ -4997,6 +5050,8 @@ class ThemeStudioEffects {
         this._clearNativeCardDesignSaveFeedback(state);
         state.dialogSurfaceStyle?.remove();
         this._restoreNativeCardDesignPreview(state);
+        this._hideNativeCardDesignPanel(state);
+        state.textureOverlay?.remove();
         state.panel?.remove();
         state.tab?.remove();
         this.nativeCardDesignEditors.delete(editor);
@@ -5208,6 +5263,15 @@ class ThemeStudioEffects {
     panel.hidden = true;
     panel.innerHTML = `
       <style>
+        :host([data-ts-design-open]){display:flex!important;flex-direction:column!important;min-width:0}
+        [data-ts-design-branch]{display:contents!important}
+        :host([data-ts-design-open]) > :not([data-ts-design-branch],[data-ts-design-group],[data-theme-studio-card-design-panel],.tsd-texture-overlay,style),
+        [data-ts-design-branch] > :not([data-ts-design-branch],[data-ts-design-group],style),
+        [data-ts-design-group] > :is([slot="panel"],ha-tab-group-panel){display:none!important}
+        [data-ts-design-group]{flex:0 0 auto;min-width:0;width:100%;box-sizing:border-box}
+        [data-ts-design-group] > [data-theme-studio-design-tab]{color:var(--primary-color);box-shadow:inset 0 -2px currentColor}
+        [data-theme-studio-card-design-panel][hidden]{display:none!important}
+        [data-theme-studio-card-design-panel]:not([hidden]){display:block!important;min-width:0;min-height:0;width:100%;container-type:inline-size}
         [data-theme-studio-card-design-panel]{box-sizing:border-box;padding:20px 24px 24px;color:var(--primary-text-color);font-family:var(--paper-font-body1_-_font-family,inherit);overflow:auto;max-height:min(68vh,760px)}
         .tsd-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:18px}.tsd-head h2{font-size:22px;margin:0 0 5px}.tsd-head p,.tsd-help{margin:0;color:var(--secondary-text-color);font-size:14px}.tsd-toggle{display:flex;align-items:center;gap:12px;font-weight:700;white-space:nowrap}.tsd-grid{display:block}.tsd-controls{display:grid;gap:20px}.tsd-section{display:grid;gap:12px}.tsd-section h3{font-size:16px;margin:0}.tsd-choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.tsd-patterns{grid-template-columns:repeat(3,minmax(0,1fr))}.tsd-choice{min-height:64px;padding:11px;border:1px solid var(--divider-color);border-radius:12px;background:var(--card-background-color);color:var(--primary-text-color);font:inherit;text-align:left;cursor:pointer}.tsd-choice strong,.tsd-choice small{display:block}.tsd-choice small{margin-top:4px;color:var(--secondary-text-color)}.tsd-choice.selected{border:2px solid var(--primary-color);padding:10px;box-shadow:0 0 0 2px color-mix(in srgb,var(--primary-color) 20%,transparent)}.tsd-pattern{min-height:70px;text-align:center;background-color:var(--card-background-color);background-size:14px 14px}.tsd-pattern[data-value=waves]{background-image:radial-gradient(ellipse at 10% 20%,color-mix(in srgb,var(--primary-color) 50%,transparent),transparent 55%),radial-gradient(ellipse at 90% 80%,rgba(70,120,255,.35),transparent 55%)}.tsd-pattern[data-value=carbon]{background-color:#20242a;background-image:linear-gradient(45deg,rgba(255,255,255,.08) 25%,transparent 25%,transparent 75%,rgba(255,255,255,.08) 75%),linear-gradient(45deg,rgba(0,0,0,.35) 25%,transparent 25%,transparent 75%,rgba(0,0,0,.35) 75%);background-position:0 0,7px 7px;background-size:14px 14px}.tsd-pattern[data-value=metal]{background-color:#66717a;background-image:linear-gradient(110deg,rgba(255,255,255,.28),transparent 28%,rgba(255,255,255,.08) 48%,rgba(0,0,0,.24) 72%,rgba(255,255,255,.18)),repeating-linear-gradient(0deg,rgba(255,255,255,.08) 0 1px,rgba(0,0,0,.08) 1px 2px);background-size:cover,100% 3px}.tsd-row{display:grid;grid-template-columns:1fr auto;align-items:center;gap:12px}.tsd-row input[type=range]{grid-column:1/-1;width:100%}.tsd-color-row{display:grid;grid-template-columns:1fr 1fr;gap:12px}.tsd-color{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 12px;border:1px solid var(--divider-color);border-radius:12px}.tsd-color input{width:44px;height:34px;border:0;background:none}.tsd-upload{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.tsd-upload button,.tsd-save,.tsd-reset{padding:10px 14px;border:1px solid var(--divider-color);border-radius:10px;background:var(--card-background-color);color:var(--primary-text-color);font:inherit;font-weight:700}.tsd-actions{display:flex;gap:10px;flex-wrap:wrap}.tsd-save{background:var(--primary-color);color:var(--text-primary-color,#fff);border-color:var(--primary-color)}.tsd-file{color:var(--secondary-text-color);font-size:13px;overflow:hidden;text-overflow:ellipsis}.tsd-status{min-height:20px;margin-top:12px;color:var(--secondary-text-color);font-size:13px}.tsd-status.error{color:var(--error-color,#db4437)}.tsd-status.success{color:var(--success-color,#2eaa50)}fieldset{display:contents}fieldset[disabled]{opacity:.45;pointer-events:none}
         .tsd-upload-button{padding:10px 14px;border:1px solid var(--divider-color);border-radius:10px;background:var(--card-background-color);color:var(--primary-text-color);font:inherit;font-weight:700;cursor:pointer}.tsd-file-input{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}.tsd-actions{position:sticky;bottom:0;z-index:3;padding:14px 0 4px;background:linear-gradient(transparent 0,var(--primary-background-color) 18px);display:grid}.tsd-save{width:100%;padding:13px 16px}.tsd-save-help{margin:0;color:var(--secondary-text-color);font-size:12px;line-height:1.45}
@@ -5215,6 +5279,13 @@ class ThemeStudioEffects {
         .tsd-save.save-reminder{animation:tsd-save-reminder 680ms ease-in-out 3}.tsd-save.save-success{animation:tsd-save-success 680ms ease-in-out 1}@keyframes tsd-save-reminder{0%,100%{transform:scale(1);box-shadow:0 0 0 0 transparent}50%{transform:scale(1.035);box-shadow:0 0 0 5px var(--warning-color,#f9a825)}}@keyframes tsd-save-success{0%,100%{transform:scale(1);box-shadow:0 0 0 0 transparent}50%{transform:scale(1.035);box-shadow:0 0 0 5px #43a047}}
         .tsd-texture-open{background-image:linear-gradient(120deg,#111820,#34495a,#3c2418)}.tsd-texture-overlay[hidden]{display:none}.tsd-texture-overlay{position:fixed;inset:0;z-index:1000;display:grid;place-items:center;padding:22px;background:rgba(5,9,13,.78);backdrop-filter:blur(8px)}.tsd-texture-dialog{display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;width:min(920px,calc(100vw - 32px));max-height:min(780px,calc(100vh - 32px));overflow:hidden;border:1px solid var(--divider-color);border-radius:20px;background:var(--primary-background-color);box-shadow:0 24px 80px rgba(0,0,0,.55)}.tsd-texture-head{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:18px 20px 12px}.tsd-texture-head h3{margin:0;font-size:21px}.tsd-texture-close{display:grid;place-items:center;width:42px;height:42px;border:1px solid var(--divider-color);border-radius:50%;background:var(--card-background-color);color:var(--primary-text-color);font:inherit;font-size:24px;cursor:pointer}.tsd-texture-tabs{display:flex;gap:8px;padding:0 20px 14px;overflow-x:auto}.tsd-texture-tab{flex:1 0 auto;padding:10px 16px;border:1px solid var(--divider-color);border-radius:999px;background:var(--card-background-color);color:var(--primary-text-color);font:inherit;font-weight:700;cursor:pointer}.tsd-texture-tab.selected{border-color:var(--primary-color);background:color-mix(in srgb,var(--primary-color) 22%,var(--card-background-color))}.tsd-texture-gallery{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;padding:4px 20px 20px;overflow:auto}.tsd-texture-card{position:relative;display:grid;grid-template-rows:auto auto;gap:0;padding:0;overflow:hidden;border:2px solid transparent;border-radius:13px;background:var(--card-background-color);color:var(--primary-text-color);font:inherit;text-align:left;cursor:pointer}.tsd-texture-card[hidden]{display:none}.tsd-texture-card img{display:block;width:100%;aspect-ratio:16/10;object-fit:cover;background:#182027}.tsd-texture-card span{padding:9px 10px;font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.tsd-texture-card.selected{border-color:var(--primary-color);box-shadow:0 0 0 2px color-mix(in srgb,var(--primary-color) 28%,transparent)}.tsd-texture-actions{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px 20px;border-top:1px solid var(--divider-color);background:var(--primary-background-color)}.tsd-texture-selection{min-width:0;color:var(--secondary-text-color);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.tsd-texture-apply{min-width:150px;padding:11px 18px;border:1px solid var(--primary-color);border-radius:10px;background:var(--primary-color);color:var(--text-primary-color,#fff);font:inherit;font-weight:700;cursor:pointer}.tsd-texture-apply:disabled{opacity:.45;cursor:default}
         @media(max-width:760px){[data-theme-studio-card-design-panel]{padding:16px;max-height:65vh}.tsd-head{display:grid}.tsd-toggle{white-space:normal}.tsd-choices{grid-template-columns:1fr}.tsd-patterns{grid-template-columns:1fr 1fr}.tsd-color-row{grid-template-columns:1fr}.tsd-texture-overlay{padding:8px}.tsd-texture-dialog{width:calc(100vw - 16px);max-height:calc(100vh - 16px);border-radius:16px}.tsd-texture-head{padding:14px 14px 10px}.tsd-texture-tabs{padding:0 14px 12px}.tsd-texture-gallery{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;padding:3px 14px 16px}}@media(prefers-reduced-motion:reduce){.tsd-choice{transition:none}.tsd-choice:hover,.tsd-choice:focus-visible{transform:none}.tsd-save.save-reminder,.tsd-save.save-success{animation:none}.tsd-save.save-reminder{outline:3px solid var(--warning-color,#f9a825)}.tsd-save.save-success{outline:3px solid #43a047}}
+        @container (max-width:540px){
+          .tsd-head,.tsd-actions{display:grid;grid-template-columns:minmax(0,1fr)}
+          .tsd-toggle{white-space:normal}
+          .tsd-choices{grid-template-columns:repeat(2,minmax(0,1fr))}
+          .tsd-color-row{grid-template-columns:minmax(0,1fr)}
+        }
+        @container (max-width:320px){.tsd-choices{grid-template-columns:minmax(0,1fr)}}
       </style>
       <div class="tsd-head"><div><h2>Theme Studio Design</h2><p>Diese Einstellungen gelten nur für diese Karte.</p></div><label class="tsd-toggle"><input class="tsd-enabled" type="checkbox"> Eigene Gestaltung für diese Karte</label></div>
       <div class="tsd-help">Der gewählte Kartenstil ersetzt das globale Kartendesign vollständig. Farben ohne eigene Auswahl bleiben global.</div>
@@ -5244,7 +5315,7 @@ class ThemeStudioEffects {
       editor, root, tab, panel, tabGroup,
       active: false, saving: false, settings: null,
       configOwner: null, config: {}, draft: this._defaultNativeCardDesign(),
-      nativeNodes: [], previewCard: null, previewOriginalCssText: "",
+      designBranches: [], previewCard: null, previewOriginalCssText: "",
       textureCategory: "carbon", pendingTexturePath: "", textureOverlay,
       dirty: false, saveReminderTimer: null, saveSuccessTimer: null,
       closeTimer: null, dialogSurfaceStyle: null,
@@ -5255,13 +5326,6 @@ class ThemeStudioEffects {
     tabGroup.appendChild(tab);
     root.appendChild(panel);
     root.appendChild(textureOverlay);
-    state.nativeNodes = Array.from(root.children).filter((node) =>
-      node !== tabGroup
-      && node !== panel
-      && node !== textureOverlay
-      && node.localName !== "style"
-      && !node.contains?.(tabGroup)
-    );
 
     tab.addEventListener("click", (event) => {
       event.preventDefault();
@@ -5281,9 +5345,14 @@ class ThemeStudioEffects {
     state.panel.hidden = false;
     state.tab.setAttribute("selected", "");
     state.tab.setAttribute("aria-selected", "true");
-    for (const node of state.nativeNodes) node.hidden = true;
-    for (const child of state.tabGroup.querySelectorAll('[slot="panel"]')) {
-      if (child !== state.panel) child.hidden = true;
+    // Keep the path to the tab bar visible without changing HA's hidden state.
+    state.editor.setAttribute("data-ts-design-open", "");
+    state.tabGroup.setAttribute("data-ts-design-group", "");
+    for (const branch of state.designBranches) branch.removeAttribute("data-ts-design-branch");
+    state.designBranches = [];
+    for (let node = state.tabGroup.parentElement; node; node = node.parentElement) {
+      node.setAttribute("data-ts-design-branch", "");
+      state.designBranches.push(node);
     }
     this._renderNativeCardDesignPanel(state);
   }
@@ -5294,10 +5363,10 @@ class ThemeStudioEffects {
     state.tab.removeAttribute("selected");
     state.tab.setAttribute("aria-selected", "false");
     state.textureOverlay.hidden = true;
-    for (const node of state.nativeNodes) node.hidden = false;
-    for (const child of state.tabGroup.querySelectorAll('[slot="panel"]')) {
-      if (child !== state.panel) child.hidden = false;
-    }
+    state.editor.removeAttribute("data-ts-design-open");
+    state.tabGroup.removeAttribute("data-ts-design-group");
+    for (const branch of state.designBranches) branch.removeAttribute("data-ts-design-branch");
+    state.designBranches = [];
   }
 
   async _loadNativeCardDesignState(state) {
@@ -5772,7 +5841,7 @@ class ThemeStudioEffects {
     if (["image", "texture"].includes(draft.backgroundType) && draft.backgroundImage) {
       const shade = Math.max(0, Math.min(.8, draft.backgroundDarkening / 100));
       const fade = Math.max(0, Math.min(100, 100 - draft.backgroundOpacity));
-      set("background-image", `linear-gradient(rgba(0,0,0,${shade}),rgba(0,0,0,${shade})),linear-gradient(color-mix(in srgb,${background} ${fade}%,transparent),color-mix(in srgb,${background} ${fade}%,transparent)),url("${draft.backgroundImage}")`);
+      set("background-image", `linear-gradient(rgba(0,0,0,${shade}),rgba(0,0,0,${shade})),linear-gradient(color-mix(in srgb,${background} ${fade}%,transparent),color-mix(in srgb,${background} ${fade}%,transparent)),${backgroundCssImage(draft.backgroundImage, this._getHass(), document)}`);
       set("background-size", "cover");
       set("background-position", "center");
       set("background-repeat", "no-repeat");
@@ -5784,6 +5853,10 @@ class ThemeStudioEffects {
     if (!file) return;
     if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 5 * 1024 * 1024) {
       this._setNativeCardDesignStatus(state, "Bitte JPG, PNG oder WebP bis 5 MB auswählen.", "error");
+      input.value = "";
+      return;
+    }
+    if (!window.confirm(backgroundPrivacyNotice(this._getHass()?.language))) {
       input.value = "";
       return;
     }
@@ -5823,25 +5896,20 @@ class ThemeStudioEffects {
       await this._loadNativeCardDesignState(state);
     }
     if (!state.settings) throw new Error("Theme Studio ist noch nicht bereit.");
-    const settings = JSON.parse(JSON.stringify(state.settings));
-    const designs = settings.effects.cardDesigns || [];
-    const index = designs.findIndex((design) =>
-      design.id === state.draft.id || design.target === state.draft.target
-    );
-    if (state.draft.enabled) {
-      this._ensureNativeCardDesignTarget(state);
-      if (index >= 0) designs.splice(index, 1, state.draft);
-      else designs.push(state.draft);
-    } else if (index >= 0) {
-      designs.splice(index, 1);
-    }
-    settings.effects.cardDesigns = designs;
-    const result = await this._getHass().callWS({
+    this._ensureNativeCardDesignTarget(state);
+    const hass = this._getHass();
+    const result = await hass.callWS({
       type: "theme_studio/save_settings",
-      settings,
-      previous_theme_studio_active: state.themeActive,
-      ...(state.activeProfileId ? { active_profile_id: state.activeProfileId } : {}),
+      settings: state.settings,
+      card_design: state.draft,
+      theme_in_use: this.dashboardToolbarThemeActive,
     });
+    if (typeof result.css === "string" && hass.user?.id) {
+      // Replace the entry so a pending read cannot undo a later save.
+      this.standaloneCards = {
+        user: hass.user.id, connection: hass.connection, css: result.css, next: Infinity,
+      };
+    }
     state.settings = JSON.parse(JSON.stringify(result.settings));
     state.dirty = false;
     this.glassLastScan = 0;
@@ -6591,6 +6659,7 @@ class ThemeStudioEffects {
       const result = await this._getHass().callWS({
         type: "theme_studio/save_settings",
         settings,
+        preserve_card_designs: true,
         previous_theme_studio_active: this.dashboardEditorThemeActive,
         ...(this.dashboardEditorActiveProfileId
           ? { active_profile_id: this.dashboardEditorActiveProfileId }
@@ -6682,6 +6751,7 @@ class ThemeStudioEffects {
       const result = await this._getHass().callWS({
         type: "theme_studio/save_settings",
         settings,
+        preserve_card_designs: true,
         previous_theme_studio_active: this.dashboardEditorThemeActive,
         ...(this.dashboardEditorActiveProfileId
           ? { active_profile_id: this.dashboardEditorActiveProfileId }

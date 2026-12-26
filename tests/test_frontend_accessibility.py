@@ -223,7 +223,7 @@ def test_successful_card_design_save_closes_the_native_editor_safely() -> None:
     assert "click()" not in close_helper
     assert "}, 720);" in close_helper
     assert "this._scheduleNativeCardDesignEditorClose(state);" in save_method
-    assert save_method.index("await this._getHass().callWS") < save_method.index(
+    assert save_method.index("await hass.callWS") < save_method.index(
         "this._scheduleNativeCardDesignEditorClose(state);"
     )
 
