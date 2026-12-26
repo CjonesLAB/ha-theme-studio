@@ -32,7 +32,6 @@ from .gallery import (
     async_download_gallery_profile,
     async_get_gallery_designs,
 )
-from .single_design import select_design, split_profiles
 from .private_backgrounds import (
     PRIVATE_DIRECTORY,
     managed_file,
@@ -40,6 +39,7 @@ from .private_backgrounds import (
     safe_directory,
     upload_filenames,
 )
+from .single_design import select_design, split_profiles
 from .theme_builder import (
     build_background,
     build_card_designs_css,
