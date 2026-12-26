@@ -15,8 +15,8 @@ import {
   observeCoverCompatibilityTest,
   readCoverPosition,
   translateThemeStudioText,
-} from "./theme-studio-card-base.js?v=0.12.2";
-import { formatPlannedCoverPosition } from "./theme-studio-locales.js?v=0.12.2";
+} from "./theme-studio-card-base.js?v=0.12.1";
+import { formatPlannedCoverPosition } from "./theme-studio-locales.js?v=0.12.1";
 
 const COVER_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M4 3h16a1 1 0 0 1 1 1v2a1 1 0 0 1-1 1v14h-2V8H6v13H4V7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1m3 6h10v2H7V9m0 4h10v2H7v-2m0 4h10v2H7v-2m0 4h10v2H7v-2Z"/></svg>`;
 const COVER_POSITION_STORAGE_PREFIX = "theme-studio:cover-position:";

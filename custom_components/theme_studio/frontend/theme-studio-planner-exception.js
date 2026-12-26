@@ -1,4 +1,4 @@
-import { node } from "./theme-studio-planner-overview.js?v=0.12.2";
+import { node } from "./theme-studio-planner-overview.js?v=0.12.1";
 
 export function plannerException(view) {
   const panel = node("section", null, "panel planner-exception");

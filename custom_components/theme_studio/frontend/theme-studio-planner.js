@@ -1,8 +1,8 @@
-import { formatPlannedCoverPosition, ThemeStudioLocalizer, themeStudioLanguage } from "./theme-studio-locales.js?v=0.12.2";
-import { node, plannerInspector, plannerNavigation, plannerSidebar, plannerWeek } from "./theme-studio-planner-overview.js?v=0.12.2";
-import { plannerException } from "./theme-studio-planner-exception.js?v=0.12.2";
-import { plannerRooms, roomStyles } from "./theme-studio-planner-rooms.js?v=0.12.2";
-import { plannerCovers, coverSetupStyles } from "./theme-studio-planner-covers.js?v=0.12.2";
+import { formatPlannedCoverPosition, ThemeStudioLocalizer, themeStudioLanguage } from "./theme-studio-locales.js?v=0.12.1";
+import { node, plannerInspector, plannerNavigation, plannerSidebar, plannerWeek } from "./theme-studio-planner-overview.js?v=0.12.1";
+import { plannerException } from "./theme-studio-planner-exception.js?v=0.12.1";
+import { plannerRooms, roomStyles } from "./theme-studio-planner-rooms.js?v=0.12.1";
+import { plannerCovers, coverSetupStyles } from "./theme-studio-planner-covers.js?v=0.12.1";
 
 const weekday = (lang, day, width = "short") =>
   new Intl.DateTimeFormat(lang, { weekday: width, timeZone: "UTC" })

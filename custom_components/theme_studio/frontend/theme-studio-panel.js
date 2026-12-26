@@ -3,19 +3,19 @@ import {
   backgroundMigrationNotice,
   backgroundPrivacyNotice,
   themeStudioLanguage,
-} from "./theme-studio-locales.js?v=0.12.2-private.1";
+} from "./theme-studio-locales.js?v=0.12.1-private.1";
 import {
   CARD_TEXTURE_LIBRARY,
-} from "./theme-studio-textures.js?v=0.12.2";
+} from "./theme-studio-textures.js?v=0.12.1";
 import {
   CSS_LIBRARY_EXAMPLES,
-} from "./theme-studio-css-library.js?v=0.12.2";
+} from "./theme-studio-css-library.js?v=0.12.1";
 import {
   ThemeStudioDevicePreviewMixin,
-} from "./theme-studio-device-preview.js?v=0.12.2-private.1";
-import { backgroundCssImage, loadPrivateBackgrounds } from "./theme-studio-private-backgrounds.js?v=0.12.2";
+} from "./theme-studio-device-preview.js?v=0.12.1-private.1";
+import { backgroundCssImage, loadPrivateBackgrounds } from "./theme-studio-private-backgrounds.js?v=0.12.1";
 
-const BUNDLED_TEXTURE_VERSION = "0.12.2";
+const BUNDLED_TEXTURE_VERSION = "0.12.1";
 
 class ThemeStudioPanel extends HTMLElement {
   constructor() {
@@ -210,7 +210,7 @@ class ThemeStudioPanel extends HTMLElement {
       this._render();
       this._rendered = true;
       this._loadSettings();
-      import("./theme-studio-planner.js?v=0.12.2")
+      import("./theme-studio-planner.js?v=0.12.1")
         .then(({ mountPlannerTabs }) => mountPlannerTabs(this.shadowRoot, this._hass))
         .catch((error) => console.error("Theme Studio planner could not be loaded", error));
     }

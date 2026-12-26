@@ -184,8 +184,8 @@ def test_effect_module_replaces_a_stale_cached_instance() -> None:
     effects_source = _effects_source()
     panel_source = _panel_source()
 
-    assert 'from "./theme-studio-textures.js?v=0.12.2";' in panel_source
-    assert 'const THEME_STUDIO_EFFECTS_VERSION = "0.12.2";' in effects_source
+    assert 'from "./theme-studio-textures.js?v=0.12.1";' in panel_source
+    assert 'const THEME_STUDIO_EFFECTS_VERSION = "0.12.1";' in effects_source
     assert "current?.version === THEME_STUDIO_EFFECTS_VERSION" in effects_source
     assert "current._stopPolling?.();" in effects_source
     assert "current._readThemeSettings = () => {};" in effects_source
@@ -783,9 +783,8 @@ def test_config_area_excludes_all_special_effects() -> None:
     assert 'path === "/config" || path.startsWith("/config/")' in effects_source
     assert "reduceMotion || effectsExcludedForConfig" in effects_source
     assert "const nextLiquidGlass = effectsExcludedForConfig" in effects_source
-    assert "this._syncConfigSurface(themeActive && effectsExcludedForConfig);" in effects_source
-    assert "--ha-card-background: var(--theme-studio-overlay-background, #182326) !important;" in effects_source
-    assert "--ha-card-box-shadow: none !important;" in effects_source
+    assert '"--ha-card-background": this.overlayBackground' in effects_source
+    assert '"--ha-card-box-shadow": "none"' in effects_source
     assert "this._restoreConfigSurface();" in effects_source
 
 

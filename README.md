@@ -6,11 +6,11 @@
 
 Theme Studio is a visual design workspace for Home Assistant. Create complete interface designs, preview every change, and apply them without writing CSS.
 
-![Theme Studio design overview](docs/images/v012/theme-studio-overview-v0121.png)
+![Theme Studio 0.12.1 design overview](docs/images/v012/theme-studio-overview-v0121.png)
 
-[What's new in 0.12.2](docs/releases/v0.12.2.md)
+[What's new in 0.12.1](docs/releases/v0.12.1.md)
 
-> Current version: **0.12.2**
+> Current version: **0.12.1**
 >
 > **Access:** Theme Studio is available only to Home Assistant administrators because applying a design writes the generated theme file and reloads Home Assistant themes.
 >
