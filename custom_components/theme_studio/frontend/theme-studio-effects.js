@@ -1,9 +1,9 @@
-import { CARD_TEXTURE_LIBRARY } from "./theme-studio-textures.js?v=0.12.1";
-import { backgroundPrivacyNotice } from "./theme-studio-locales.js?v=0.12.1-private.1";
-import { backgroundCssImage, loadPrivateBackgrounds, privateBackgroundsFromCss } from "./theme-studio-private-backgrounds.js?v=0.12.1";
+import { CARD_TEXTURE_LIBRARY } from "./theme-studio-textures.js?v=0.12.2";
+import { backgroundPrivacyNotice } from "./theme-studio-locales.js?v=0.12.2-private.1";
+import { backgroundCssImage, loadPrivateBackgrounds, privateBackgroundsFromCss } from "./theme-studio-private-backgrounds.js?v=0.12.2";
 
 const EFFECT_LAYER_ID = "theme-studio-effects-layer";
-const THEME_STUDIO_EFFECTS_VERSION = "0.12.1";
+const THEME_STUDIO_EFFECTS_VERSION = "0.12.2";
 const DIRECT_CARD_EDITOR_ENABLED = false;
 const NATIVE_CARD_DESIGN_EDITOR_ENABLED = true;
 
@@ -210,8 +210,7 @@ class ThemeStudioEffects {
     this.originalOverlayStyles = new WeakMap();
     this.overlayScrims = new Set();
     this.originalOverlayScrimStyles = new WeakMap();
-    this.configSurface = null;
-    this.originalConfigStyles = null;
+    this.configSurfaceStyle = null;
 
     this.canvas = null;
     this.context = null;
@@ -925,6 +924,9 @@ class ThemeStudioEffects {
   }
 
   _readCssVariable(name) {
+    if (this.ignoreGlobalThemeVariables && name.startsWith("--theme-studio-")) {
+      return "";
+    }
     const computedStyles = this.themeComputedStyles
       || this._themeElements().map((element) =>
         window.getComputedStyle(element)
@@ -1043,6 +1045,16 @@ class ThemeStudioEffects {
   }
 
   _readThemeSettings() {
+    const hass = this._getHass();
+    const activeTheme = hass?.themes?.theme || hass?.selectedTheme?.theme;
+    const isPreview = new URLSearchParams(window.location?.search || "")
+      .has("theme_studio_preview");
+    // On a theme switch HA can report the new theme before all inherited
+    // variables settle. An old marker must not discard the freshly saved card CSS.
+    this.ignoreGlobalThemeVariables = Boolean(activeTheme)
+      && activeTheme !== "Theme Studio"
+      && !activeTheme.startsWith("Theme Studio · ")
+      && !isPreview;
     this.themeComputedStyles = this._themeElements().map((element) =>
       window.getComputedStyle(element)
     );
@@ -1051,6 +1063,7 @@ class ThemeStudioEffects {
       this._readThemeSettingsFromComputedStyles();
     } finally {
       this.themeComputedStyles = null;
+      this.ignoreGlobalThemeVariables = false;
     }
   }
 
@@ -1205,6 +1218,7 @@ class ThemeStudioEffects {
     this.dashboardToolbarThemeActive = themeActive;
     this.dashboardToolbarExpertModeEnabled = requestedExpertCssEnabled;
     this._syncDashboardToolbarButton();
+    this._syncConfigSurface(themeActive && effectsExcludedForConfig);
     const requestedCardShape = requestedCardShapeValue === "tech-frame"
       ? "tech-frame"
       : DEFAULT_CARD_SHAPE;
@@ -1405,7 +1419,6 @@ class ThemeStudioEffects {
     this.stateSnapshot.clear();
 
     this._applyEffect();
-    this._syncConfigSurface();
     this._syncLiquidGlassCards(true);
     this._syncNativeClockCards(true);
   }
@@ -1416,68 +1429,33 @@ class ThemeStudioEffects {
     return path === "/config" || path.startsWith("/config/");
   }
 
-  _syncConfigSurface() {
-    const surface = document.querySelector("home-assistant");
-
-    if (!this.effectsExcludedForConfig || !surface) {
+  _syncConfigSurface(enabled) {
+    if (!enabled) {
       this._restoreConfigSurface();
       return;
     }
+    if (this.configSurfaceStyle?.isConnected || !document.head) return;
 
-    if (this.configSurface && this.configSurface !== surface) {
-      this._restoreConfigSurface();
-    }
-
-    const properties = {
-      "--ha-card-background": this.overlayBackground,
-      "--card-background-color": this.overlayBackground,
-      "--ha-card-box-shadow": "none",
-      "--ha-card-border-color": "var(--divider-color)",
-      "--ha-card-border-width": "1px",
-    };
-
-    if (!this.originalConfigStyles) {
-      this.originalConfigStyles = {};
-
-      for (const property of Object.keys(properties)) {
-        this.originalConfigStyles[property] = {
-          value: surface.style.getPropertyValue(property),
-          priority: surface.style.getPropertyPriority(property),
-        };
+    // Home Assistant owns the inline theme variables on its root element.
+    // Removing a separate stylesheet reveals the current theme, not a stale snapshot.
+    const style = document.createElement("style");
+    style.setAttribute("data-theme-studio-config-surface", "");
+    style.textContent = `
+      home-assistant {
+        --ha-card-background: var(--theme-studio-overlay-background, #182326) !important;
+        --card-background-color: var(--theme-studio-overlay-background, #182326) !important;
+        --ha-card-box-shadow: none !important;
+        --ha-card-border-color: var(--divider-color) !important;
+        --ha-card-border-width: 1px !important;
       }
-    }
-
-    this.configSurface = surface;
-
-    for (const [property, value] of Object.entries(properties)) {
-      surface.style.setProperty(property, value, "important");
-    }
+    `;
+    document.head.append(style);
+    this.configSurfaceStyle = style;
   }
 
   _restoreConfigSurface() {
-    if (!this.configSurface || !this.originalConfigStyles) {
-      this.configSurface = null;
-      this.originalConfigStyles = null;
-      return;
-    }
-
-    for (
-      const [property, original]
-      of Object.entries(this.originalConfigStyles)
-    ) {
-      if (original.value) {
-        this.configSurface.style.setProperty(
-          property,
-          original.value,
-          original.priority
-        );
-      } else {
-        this.configSurface.style.removeProperty(property);
-      }
-    }
-
-    this.configSurface = null;
-    this.originalConfigStyles = null;
+    this.configSurfaceStyle?.remove();
+    this.configSurfaceStyle = null;
   }
 
   _applyEffect() {
@@ -2003,12 +1981,12 @@ class ThemeStudioEffects {
 
   _withLocalTextureFallback(css) {
     // The HA default theme may only define --card-background-color.
-    // Scope the preview fallback to generated image layers, leaving user CSS intact.
+    // Scope the fallback to generated card rules, including protected image layers.
     if (!css.includes("var(--ha-card-background)")) return css;
     return css.replace(/ha-card\[data-theme-studio-(?:card-key|id)="[^"]+"\]\s*\{[^}]*\}/g, block => {
       if (!/--theme-studio-local-card-design:\s*1\b/.test(block)) return block;
-      return block.replace(/background-image:\s*linear-gradient\([^;{}]*?url\(/g, layer =>
-        layer.replaceAll("var(--ha-card-background)", "var(--ha-card-background, var(--card-background-color))")
+      return block.replaceAll(
+        "var(--ha-card-background)", "var(--ha-card-background, var(--card-background-color))"
       );
     });
   }
@@ -3987,40 +3965,38 @@ class ThemeStudioEffects {
     );
   }
 
-  _dashboardCardKey(card) {
-    const cached = this.expertCardKeyByCard.get(card);
+  _dashboardCardKey(card, available = this.localCardDesignStyles) {
+    const candidates = this._dashboardCardKeyCandidates(card);
+    // Keep an existing design keyed by the edit view usable in both modes.
+    return candidates.find((key) => available?.has(`card-key:${key}`)) || candidates[0];
+  }
 
-    if (cached) {
-      return cached;
-    }
+  _dashboardCardKeyCandidates(card) {
+    const cached = this.expertCardKeyByCard.get(card);
+    if (cached) return cached;
 
     const identity = [window.location?.pathname || "/"];
     let current = card;
-
     for (let depth = 0; current && depth < 12; depth += 1) {
       for (const config of this._configCandidates(current)) {
         identity.push(this._stableDashboardCardValue(config));
       }
-
-      if (current !== card && this._isDashboardLayoutElement(current)) {
-        break;
-      }
-
+      if (current !== card && this._isDashboardLayoutElement(current)) break;
       current = current.parentElement || current.getRootNode?.()?.host || null;
     }
 
-    identity.push(this._dashboardCardDomPath(card));
-    const value = identity.join("|");
-    let hash = 0xcbf29ce484222325n;
-
-    for (let index = 0; index < value.length; index += 1) {
-      hash ^= BigInt(value.charCodeAt(index));
-      hash = BigInt.asUintN(64, hash * 0x100000001b3n);
-    }
-
-    const key = hash.toString(16).padStart(16, "0");
-    this.expertCardKeyByCard.set(card, key);
-    return key;
+    const paths = this._dashboardCardPathVariants(this._dashboardCardDomPath(card));
+    const candidates = [...new Set(paths.map((path) => {
+      const value = [...identity, path].join("|");
+      let hash = 0xcbf29ce484222325n;
+      for (let index = 0; index < value.length; index += 1) {
+        hash ^= BigInt(value.charCodeAt(index));
+        hash = BigInt.asUintN(64, hash * 0x100000001b3n);
+      }
+      return hash.toString(16).padStart(16, "0");
+    }))];
+    this.expertCardKeyByCard.set(card, candidates);
+    return candidates;
   }
 
   _stableDashboardCardValue(value, depth = 0, seen = new WeakSet()) {
@@ -4079,7 +4055,10 @@ class ThemeStudioEffects {
         index = Math.max(0, peers.indexOf(current));
       }
 
-      parts.push(`${name}:${index}`);
+      parts.push({
+        key: `${name}:${index}`,
+        sectionContainer: name === "div" && current.classList?.contains("section-container"),
+      });
 
       if (this._isDashboardLayoutElement(current)) {
         break;
@@ -4088,7 +4067,34 @@ class ThemeStudioEffects {
       current = parent || current.getRootNode?.()?.host || null;
     }
 
-    return parts.reverse().join("/");
+    return parts;
+  }
+
+  _dashboardCardPathVariants(parts) {
+    const toPath = (nodes) => [...nodes].reverse().join("/");
+    const raw = toPath(parts.map((part) => part.key));
+    if (!parts.some((part) => part.key.startsWith("hui-grid-section:"))) return [raw];
+
+    // Sections insert these wrappers around the same nodes in dashboard edit mode.
+    const entries = parts.filter((part) =>
+      part.key !== "hui-card-edit-mode:0" && part.key !== "hui-section-edit-mode:0"
+    );
+    const normal = entries.map((part) => part.key);
+    const grid = normal.findIndex((part) => part.startsWith("hui-grid-section:"));
+    const card = normal.slice(0, grid).findLastIndex((part) => part.startsWith("hui-card:"));
+    const section = normal.findIndex((part, index) =>
+      index > grid && part.startsWith("hui-section:")
+    );
+    if (card < 0 || section < 0) return [raw];
+
+    const cardEdit = [...normal];
+    cardEdit.splice(card + 1, 0, "hui-card-edit-mode:0");
+    const sectionEdit = [...cardEdit];
+    // Newer HA versions wrap the section in .section-container first. The
+    // editor wrapper then surrounds that container, not hui-section itself.
+    const outsideSection = entries[section + 1]?.sectionContainer ? section + 3 : section + 2;
+    sectionEdit.splice(outsideSection, 0, "hui-section-edit-mode:0");
+    return [toPath(normal), toPath(sectionEdit), toPath(cardEdit), raw];
   }
 
   _clearExpertCardMarkers(card) {
@@ -5378,7 +5384,7 @@ class ThemeStudioEffects {
     );
     state.dashboardCard = dashboardCard;
     if (dashboardCard) this._markExpertCard(dashboardCard);
-    const target = dashboardCard ? this._dashboardCardKey(dashboardCard) : "";
+
 
     try {
       const result = await this._getHass()?.callWS({ type: "theme_studio/get_settings" });
@@ -5388,9 +5394,10 @@ class ThemeStudioEffects {
       };
       state.activeProfileId = result.active_profile_id || "";
       state.themeActive = result.theme_studio_active !== false;
-      const existing = (result.effects?.cardDesigns || []).find(
-        (design) => design.target === target
-      );
+      const designs = result.effects?.cardDesigns || [];
+      const available = new Set(designs.map((design) => `card-key:${design.target}`));
+      const target = dashboardCard ? this._dashboardCardKey(dashboardCard, available) : "";
+      const existing = designs.find((design) => design.target === target);
       state.draft = existing
         ? JSON.parse(JSON.stringify(existing))
         : this._defaultNativeCardDesign(target);

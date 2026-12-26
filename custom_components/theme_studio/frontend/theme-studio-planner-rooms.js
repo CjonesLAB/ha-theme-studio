@@ -1,4 +1,4 @@
-import { node } from "./theme-studio-planner-overview.js?v=0.12.1";
+import { node } from "./theme-studio-planner-overview.js?v=0.12.2";
 
 export const roomStyles = `
   .room-grid{--room-gap:10px;display:grid;gap:var(--room-gap);

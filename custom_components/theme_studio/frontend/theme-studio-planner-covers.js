@@ -1,4 +1,4 @@
-import { node } from "./theme-studio-planner-overview.js?v=0.12.1";
+import { node } from "./theme-studio-planner-overview.js?v=0.12.2";
 
 export const coverSetupStyles = `
   .setup-cover-room{display:grid;gap:4px;margin-top:16px}
