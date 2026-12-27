@@ -6,9 +6,9 @@ Theme Studio ist eine benutzerdefinierte Home-Assistant-Integration zum Erstelle
 
 ![Designübersicht von Theme Studio](images/v012/theme-studio-overview-v0121.png)
 
-[Was ist neu in 0.12.2?](releases/v0.12.2.md#deutsch)
+[Was ist neu in 0.12.2-beta.1?](releases/v0.12.2-beta.1.md#deutsch)
 
-> Aktuelle Version: **0.12.2**
+> Aktuelle Version: **0.12.2-beta.1**
 >
 > **Seit 0.12.0:** Mit dem [Jalousie-Planer](#0120-jalousie-planer) kannst du Jalousien und Rollläden auch ohne Dashboard-Karte planen.
 >

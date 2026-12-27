@@ -6,9 +6,9 @@ Theme Studio es una integración personalizada para Home Assistant que permite c
 
 ![Vista general de la interfaz de Theme Studio](images/v012/theme-studio-overview-v0121.png)
 
-[Novedades de la versión 0.12.2](releases/v0.12.2.md#español)
+[Novedades de la versión 0.12.2-beta.1](releases/v0.12.2-beta.1.md#español)
 
-> Versión actual: **0.12.2**
+> Versión actual: **0.12.2-beta.1**
 >
 > **Desde la versión 0.12.0:** el [planificador de persianas](#0120-planificador-de-persianas) funciona sin añadir una tarjeta al panel.
 >

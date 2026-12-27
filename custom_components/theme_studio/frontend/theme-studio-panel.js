@@ -3,19 +3,20 @@ import {
   backgroundMigrationNotice,
   backgroundPrivacyNotice,
   themeStudioLanguage,
-} from "./theme-studio-locales.js?v=0.12.2-private.1";
+} from "./theme-studio-locales.js?v=0.12.2-beta.1-private.1";
 import {
   CARD_TEXTURE_LIBRARY,
-} from "./theme-studio-textures.js?v=0.12.2";
+} from "./theme-studio-textures.js?v=0.12.2-beta.1";
 import {
   CSS_LIBRARY_EXAMPLES,
-} from "./theme-studio-css-library.js?v=0.12.2";
+} from "./theme-studio-css-library.js?v=0.12.2-beta.1";
 import {
   ThemeStudioDevicePreviewMixin,
-} from "./theme-studio-device-preview.js?v=0.12.2-private.1";
-import { backgroundCssImage, loadPrivateBackgrounds } from "./theme-studio-private-backgrounds.js?v=0.12.2";
+} from "./theme-studio-device-preview.js?v=0.12.2-beta.1-private.1";
+import { backgroundCssImage, loadPrivateBackgrounds } from "./theme-studio-private-backgrounds.js?v=0.12.2-beta.1";
 
-const BUNDLED_TEXTURE_VERSION = "0.12.2";
+const BUNDLED_TEXTURE_VERSION = "0.12.2-beta.1";
+const PANEL_RETRY_DELAYS = [1000, 3000, 8000, 20000, 45000];
 
 class ThemeStudioPanel extends HTMLElement {
   constructor() {
@@ -49,6 +50,11 @@ class ThemeStudioPanel extends HTMLElement {
     this.stickyOffsetFrame = 0;
     this.communitySliderFrame = 0;
     this.integrationVersion = "";
+    this._panelOnReady = () => {
+      this._panelRetryIndex = 0;
+      this._loadSettings();
+    };
+    this._panelRetryIndex = 0;
     this.pendingProfileImport = null;
     this.importPreviewReturnFocus = null;
     this.cssLibraryReturnFocus = null;
@@ -202,6 +208,7 @@ class ThemeStudioPanel extends HTMLElement {
     this.isAdmin = hass?.user?.is_admin === true;
     this.runtimeCapabilities = this._detectRuntimeCapabilities();
     this._syncAppearanceFromHass();
+    const connectionChanged = this._watchPanelConnection();
 
     if (!this._rendered) {
       this.localizer = new ThemeStudioLocalizer(
@@ -210,9 +217,11 @@ class ThemeStudioPanel extends HTMLElement {
       this._render();
       this._rendered = true;
       this._loadSettings();
-      import("./theme-studio-planner.js?v=0.12.2")
+      import("./theme-studio-planner.js?v=0.12.2-beta.1")
         .then(({ mountPlannerTabs }) => mountPlannerTabs(this.shadowRoot, this._hass))
         .catch((error) => console.error("Theme Studio planner could not be loaded", error));
+    } else if (connectionChanged) {
+      this._panelOnReady();
     }
   }
 
@@ -6440,6 +6449,9 @@ class ThemeStudioPanel extends HTMLElement {
   }
 
   disconnectedCallback() {
+    this._watchPanelConnection(null);
+    window.clearTimeout(this._panelRetryTimer);
+    this._panelReloadPending = false;
     this.localizer?.disconnect();
     this._stickyOffsetObserver?.disconnect();
     this._stopProfileSaveReminderPulse();
@@ -6472,6 +6484,8 @@ class ThemeStudioPanel extends HTMLElement {
     if (this._rendered) {
       this.localizer?.observe(this.shadowRoot);
       this._setupStickyOffsets();
+      this._watchPanelConnection();
+      this._panelOnReady();
     }
   }
 
@@ -8797,7 +8811,7 @@ class ThemeStudioPanel extends HTMLElement {
     return alreadyContainsMode ? name : `${name} · ${modeLabel}`;
   }
 
-  _renderProfileOptions(establishBaseline = true) {
+  _renderProfileOptions(establishBaseline = true, preserveName = false) {
     const select =
       this.shadowRoot.getElementById("profile-select");
     const nameInput =
@@ -8821,7 +8835,7 @@ class ThemeStudioPanel extends HTMLElement {
 
     if (currentProfile) {
       select.value = currentProfile.id;
-      nameInput.value = currentProfile.name;
+      if (!preserveName) nameInput.value = currentProfile.name;
     } else {
       this.activeProfileId = "";
       select.value = "";
@@ -8894,15 +8908,24 @@ class ThemeStudioPanel extends HTMLElement {
   }
 
   async _loadProfiles() {
+    const previousProfiles = this.profiles;
     try {
       const result = await this._hass.callWS({
         type: "theme_studio/get_profiles",
       });
 
-      this.profiles = Array.isArray(result.profiles)
-        ? result.profiles
-        : [];
+      if (!Array.isArray(result.profiles)) throw new Error();
+      // Saving or importing a profile may have replaced this list while it loaded.
+      if (this.profiles !== previousProfiles) return true;
+      const preserveEditor = this._panelProfilesLoaded || this._hasPanelDraft();
+      this.profiles = result.profiles;
       this.profileLimit = Number(result.maximum) || 32;
+      this._panelProfilesLoaded = true;
+
+      if (preserveEditor) {
+        this._renderProfileOptions(false, true);
+        return true;
+      }
 
       const persistedProfile = this.themeStudioActive
         ? this.profiles.find(
@@ -8922,13 +8945,12 @@ class ThemeStudioPanel extends HTMLElement {
         persistedProfile || matchingProfile
       )?.id || "";
       this._renderProfileOptions();
+      return true;
     } catch (error) {
-      this._setProfileEditBaseline();
-      this._syncProfileSaveReminder();
-      this._setStatus(
-        `Designprofile konnten nicht geladen werden: ${this._errorMessage(error)}`,
-        "error"
+      this._setPanelLoadError(
+        `Designprofile konnten nicht geladen werden: ${this._errorMessage(error)}`
       );
+      return false;
     }
   }
 
@@ -9990,9 +10012,70 @@ class ThemeStudioPanel extends HTMLElement {
       });
   }
 
-  async _loadSettings() {
-    await this._loadIntegrationInfo();
+  _watchPanelConnection(connection = this.isConnected ? this._hass?.connection : null) {
+    if (connection === this._panelConnection) return false;
+    this._panelConnection?.removeEventListener?.("ready", this._panelOnReady);
+    this._panelConnection = connection;
+    connection?.addEventListener?.("ready", this._panelOnReady);
+    return Boolean(connection);
+  }
 
+  _hasPanelDraft() {
+    const baseline = this.appliedSettings || this._initialDesignDefaults;
+    return this._hasUnsavedProfileChanges()
+      || Boolean(this.shadowRoot.getElementById("profile-name")?.value.trim())
+      || (baseline && !this._settingsEqual(this.settings, baseline));
+  }
+
+  _setPanelLoadError(message) {
+    this._setStatus(message, "error");
+    this._panelLoadErrorText = this.shadowRoot.getElementById("status").textContent;
+  }
+
+  async _loadSettings() {
+    window.clearTimeout(this._panelRetryTimer);
+    if (!this.isConnected || !this._hass?.callWS || this._panelConnection?.connected === false) return;
+    if (this._panelLoading) {
+      this._panelReloadPending = true;
+      return;
+    }
+
+    this._panelLoading = true;
+    let loaded = false;
+    try {
+      const results = await Promise.all([
+        this._loadIntegrationInfo(),
+        this._panelSettingsLoaded ? true : this._loadEditorSettings(),
+        this._loadBackgrounds(),
+      ]);
+      const profilesLoaded = await this._loadProfiles();
+      loaded = profilesLoaded && results.every(Boolean);
+      if (loaded) {
+        this._panelRetryIndex = 0;
+        if (this._panelLoadErrorText
+            && this.shadowRoot.getElementById("status").textContent === this._panelLoadErrorText) {
+          this._setStatus("");
+        }
+        this._panelLoadErrorText = "";
+      }
+      // An unavailable community server must not trigger repeated local reads.
+      if (results[0] && this.isConnected) void this._loadCommunityGallery();
+    } finally {
+      this._panelLoading = false;
+      if (this._panelReloadPending) {
+        this._panelReloadPending = false;
+        void this._loadSettings();
+      } else if (!loaded && this.isConnected) {
+        const delay = PANEL_RETRY_DELAYS[this._panelRetryIndex];
+        if (delay !== undefined) {
+          this._panelRetryIndex += 1;
+          this._panelRetryTimer = window.setTimeout(() => this._loadSettings(), delay);
+        }
+      }
+    }
+  }
+
+  async _loadEditorSettings() {
     try {
       const saved =
         await this._hass.callWS({
@@ -10018,7 +10101,8 @@ class ThemeStudioPanel extends HTMLElement {
             : "Theme Studio"
         );
 
-      this.settings = {
+      const preserveEditor = this._hasPanelDraft();
+      const settings = {
         mode: saved.mode || (this._hass.themes?.darkMode === false ? "light" : "dark"),
         light: {
           ...this.settings.light,
@@ -10034,12 +10118,14 @@ class ThemeStudioPanel extends HTMLElement {
         },
       };
 
-      this.appliedSettings = this._cloneSettings(this.settings);
-      this.activeMode = this.settings.mode;
-      this._resetHistory();
-
-      this._syncControls();
-      this._updatePreview();
+      this.appliedSettings = this._cloneSettings(settings);
+      if (!preserveEditor) {
+        this.settings = settings;
+        this.activeMode = settings.mode;
+        this._resetHistory();
+        this._syncControls();
+        this._updatePreview();
+      }
       this._syncRecoveryButton();
 
       // Repair installations affected by older builds which restored the
@@ -10053,16 +10139,12 @@ class ThemeStudioPanel extends HTMLElement {
       ) {
         this._setHomeAssistantDefaultAppearance();
       }
+      this._panelSettingsLoaded = true;
+      return true;
     } catch (error) {
-      this._setStatus(
-        "Die Einstellungen konnten nicht geladen werden.",
-        "error"
-      );
+      this._setPanelLoadError("Die Einstellungen konnten nicht geladen werden.");
+      return false;
     }
-
-    await this._loadBackgrounds();
-    await this._loadProfiles();
-    await this._loadCommunityGallery();
   }
 
   async _loadIntegrationInfo() {
@@ -10072,14 +10154,13 @@ class ThemeStudioPanel extends HTMLElement {
       const info = await this._hass.callWS({
         type: "theme_studio/get_info",
       });
-      this.integrationVersion = typeof info.version === "string"
-        ? info.version
-        : "";
-      badge.textContent = this.integrationVersion
-        ? `Version ${this.integrationVersion}`
-        : "Version unbekannt";
+      if (typeof info.version !== "string" || !info.version) throw new Error();
+      this.integrationVersion = info.version;
+      badge.textContent = `Version ${this.integrationVersion}`;
+      return true;
     } catch (error) {
-      badge.textContent = "Version unbekannt";
+      if (!this.integrationVersion) badge.textContent = "Version unbekannt";
+      return false;
     }
   }
 
@@ -10189,11 +10270,12 @@ class ThemeStudioPanel extends HTMLElement {
           "error"
         );
       }
+      return true;
     } catch (error) {
-      this._setStatus(
-        `Bildbibliothek konnte nicht geladen werden: ${this._errorMessage(error)}`,
-        "error"
+      this._setPanelLoadError(
+        `Bildbibliothek konnte nicht geladen werden: ${this._errorMessage(error)}`
       );
+      return false;
     }
   }
 

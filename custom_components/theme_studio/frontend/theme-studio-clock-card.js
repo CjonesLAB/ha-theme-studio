@@ -1,9 +1,9 @@
 import {
   ThemeStudioLocalizer,
   themeStudioLanguage,
-} from "./theme-studio-locales.js?v=0.12.2";
+} from "./theme-studio-locales.js?v=0.12.2-beta.1";
 
-const THEME_STUDIO_CLOCK_CARD_VERSION = "0.12.2";
+const THEME_STUDIO_CLOCK_CARD_VERSION = "0.12.2-beta.1";
 
 function translateClockText(value, hass = null) {
   return new ThemeStudioLocalizer(themeStudioLanguage(hass)).translate(value);

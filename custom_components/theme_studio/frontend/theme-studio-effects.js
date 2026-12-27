@@ -1,9 +1,9 @@
-import { CARD_TEXTURE_LIBRARY } from "./theme-studio-textures.js?v=0.12.2";
-import { backgroundPrivacyNotice } from "./theme-studio-locales.js?v=0.12.2-private.1";
-import { backgroundCssImage, loadPrivateBackgrounds, privateBackgroundsFromCss } from "./theme-studio-private-backgrounds.js?v=0.12.2";
+import { CARD_TEXTURE_LIBRARY } from "./theme-studio-textures.js?v=0.12.2-beta.1";
+import { backgroundPrivacyNotice } from "./theme-studio-locales.js?v=0.12.2-beta.1-private.1";
+import { backgroundCssImage, loadPrivateBackgrounds, privateBackgroundsFromCss } from "./theme-studio-private-backgrounds.js?v=0.12.2-beta.1";
 
 const EFFECT_LAYER_ID = "theme-studio-effects-layer";
-const THEME_STUDIO_EFFECTS_VERSION = "0.12.2";
+const THEME_STUDIO_EFFECTS_VERSION = "0.12.2-beta.1";
 const DIRECT_CARD_EDITOR_ENABLED = false;
 const NATIVE_CARD_DESIGN_EDITOR_ENABLED = true;
 

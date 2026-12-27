@@ -8,7 +8,7 @@ Theme Studio is a visual design workspace for Home Assistant. Create complete in
 
 ![Theme Studio design overview](docs/images/v012/theme-studio-overview-v0121.png)
 
-[What's new in 0.12.2](docs/releases/v0.12.2.md)
+[What's new in 0.12.2-beta.1](docs/releases/v0.12.2-beta.1.md)
 
 > Current version: **0.12.2**
 >

@@ -9,8 +9,8 @@ import pytest
 import yaml
 
 ROOT = Path(__file__).parents[1]
-RELEASE_VERSION = "0.12.2"
-DOCUMENTED_RELEASE_VERSION = "0.12.2"
+RELEASE_VERSION = "0.12.2-beta.1"
+DOCUMENTED_RELEASE_VERSION = "0.12.2-beta.1"
 
 
 @pytest.mark.parametrize("filename,size", [("icon.png", 256), ("icon@2x.png", 512)])

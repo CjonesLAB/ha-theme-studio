@@ -689,9 +689,9 @@ async function importSource(source) {
   );
 
   assert.ok(
-    loaderSource.includes('import "./theme-studio-light-card.js?v=0.12.2"')
-      && loaderSource.includes('import "./theme-studio-power-card.js?v=0.12.2"')
-      && loaderSource.includes('import "./theme-studio-cover-card.js?v=0.12.2"'),
+    loaderSource.includes('import "./theme-studio-light-card.js?v=0.12.2-beta.1"')
+      && loaderSource.includes('import "./theme-studio-power-card.js?v=0.12.2-beta.1"')
+      && loaderSource.includes('import "./theme-studio-cover-card.js?v=0.12.2-beta.1"'),
     "the registered loader must import all three versioned cards"
   );
 
