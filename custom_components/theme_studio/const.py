@@ -2,8 +2,8 @@
 
 DOMAIN = "theme_studio"
 NAME = "Theme Studio"
-VERSION = "0.12.1"
-FRONTEND_REVISION = "0.12.1-private.1"
+VERSION = "0.12.2"
+FRONTEND_REVISION = "0.12.2-r2"
 
 GALLERY_BASE_URL = "https://ha-theme-studio.com"
 # Use canonical routes: the gallery client intentionally does not follow redirects.

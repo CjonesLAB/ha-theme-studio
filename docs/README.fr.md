@@ -4,11 +4,11 @@
 
 Theme Studio est une intégration personnalisée pour Home Assistant permettant de créer, prévisualiser et appliquer directement vos propres designs d’interface.
 
-![Aperçu de l’interface de Theme Studio 0.12.1](images/v012/theme-studio-overview-v0121.png)
+![Aperçu de l’interface de Theme Studio](images/v012/theme-studio-overview-v0121.png)
 
-[Nouveautés de la version 0.12.1](releases/v0.12.1.fr.md)
+[Nouveautés de la version 0.12.2](releases/v0.12.2.md#français)
 
-> Version actuelle : **0.12.1**
+> Version actuelle : **0.12.2**
 >
 > **Depuis la version 0.12.0 :** le [planificateur de volets](#0120--planificateur-de-volets) fonctionne sans carte sur le tableau de bord.
 >
